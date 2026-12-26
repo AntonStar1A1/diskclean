@@ -1,0 +1,171 @@
+# DiskClean rules — editable by hand or by an AI through `diskclean-cli rules add`.
+# Paths support %ENV% variables and single-segment wildcards * and ?.
+# mode: dir = delete matched entry; contents = delete inside a directory;
+#       files = delete matched files.
+# requires_admin: rule needs elevation. processes: apps that must be closed
+# (process names without .exe, lowercase). auto_close_background = end
+# background-only processes automatically; visible windows are never closed.
+# min_age_days: 0 = no age limit; staging leftovers use 1 to avoid killing
+# live installs.
+version = 1
+
+[[rules]]
+id = "npm-cache"
+name = "npm 缓存"
+description = "npm 下载缓存与 npx 缓存；清理后下次 npm install 会按需重新下载，不影响已安装的包。"
+category = "package-manager"
+mode = "dir"
+paths = [
+    '%LOCALAPPDATA%\npm-cache',
+    '%USERPROFILE%\.npm',
+]
+requires_admin = false
+processes = []
+auto_close_background = false
+min_age_days = 0
+enabled = true
+
+[[rules]]
+id = "electron-updater"
+name = "Electron 更新器安装包缓存"
+description = "各 Electron 应用下载的更新安装包（installer.exe / pending / blockmap）；下次更新时会重新下载。"
+category = "updater"
+mode = "dir"
+paths = ['%LOCALAPPDATA%\*-updater']
+requires_admin = false
+processes = []
+auto_close_background = false
+min_age_days = 0
+enabled = true
+
+[[rules]]
+id = "install-staging"
+name = "安装更新残留"
+description = "安装或更新中断留下的暂存目录（仅清理超过 1 天的残留，避免误删正在进行的安装）。"
+category = "staging"
+mode = "dir"
+paths = [
+    '%LOCALAPPDATA%\Programs\.@*-aidesktop.ready-*',
+    '%APPDATA%\npm\node_modules\@anthropic-ai\.claude-code-*',
+]
+requires_admin = false
+processes = []
+auto_close_background = false
+min_age_days = 1
+enabled = true
+
+[[rules]]
+id = "edge-cache"
+name = "Edge 浏览器缓存"
+description = "Service Worker / 代码 / HTTP 缓存。Edge 有窗口时跳过；只有后台进程时会自动结束后清理。"
+category = "browser"
+mode = "dir"
+paths = [
+    '%LOCALAPPDATA%\Microsoft\Edge\User Data\Default\Service Worker\CacheStorage',
+    '%LOCALAPPDATA%\Microsoft\Edge\User Data\Default\Service Worker\ScriptCache',
+    '%LOCALAPPDATA%\Microsoft\Edge\User Data\Default\Code Cache',
+    '%LOCALAPPDATA%\Microsoft\Edge\User Data\Default\Cache',
+]
+requires_admin = false
+processes = ["msedge"]
+auto_close_background = true
+min_age_days = 0
+enabled = true
+
+[[rules]]
+id = "firefox-cache"
+name = "Firefox 浏览器缓存"
+description = "各 Firefox 配置目录的 cache2。Firefox 有窗口时跳过；只有后台进程时会自动结束后清理。"
+category = "browser"
+mode = "dir"
+paths = ['%LOCALAPPDATA%\Mozilla\Firefox\Profiles\*\cache2']
+requires_admin = false
+processes = ["firefox"]
+auto_close_background = true
+min_age_days = 0
+enabled = true
+
+[[rules]]
+id = "playwright"
+name = "Playwright 浏览器内核"
+description = "Playwright 下载的 Chromium 等内核；删除后需要时执行 npx playwright install 重新下载。"
+category = "dev-tool"
+mode = "dir"
+paths = ['%LOCALAPPDATA%\ms-playwright']
+requires_admin = false
+processes = []
+auto_close_background = false
+min_age_days = 0
+enabled = true
+
+[[rules]]
+id = "temp"
+name = "临时文件"
+description = "用户和 Windows 临时目录的内容；正在占用的文件自动跳过。"
+category = "temp"
+mode = "contents"
+paths = [
+    '%LOCALAPPDATA%\Temp',
+    'C:\Windows\Temp',
+]
+requires_admin = false
+processes = []
+auto_close_background = false
+min_age_days = 0
+enabled = true
+
+[[rules]]
+id = "wechat-logs"
+name = "微信旧日志"
+description = "只删除微信日志目录下的 .xlog 文件，正在写入的文件自动跳过；不会关闭微信，也不会碰聊天记录。"
+category = "logs"
+mode = "files"
+paths = ['%APPDATA%\Tencent\xwechat\log\*.xlog']
+requires_admin = false
+processes = []
+auto_close_background = false
+min_age_days = 0
+enabled = true
+
+[[rules]]
+id = "wps-addons"
+name = "WPS 插件缓存"
+description = "WPS 插件池与插件数据；WPS 会在下次启动时自动重新下载。有窗口时跳过，只有后台进程时自动结束。"
+category = "office"
+mode = "dir"
+paths = [
+    '%APPDATA%\kingsoft\wps\addons\pool',
+    '%APPDATA%\kingsoft\wps\addons\data',
+]
+requires_admin = false
+processes = [
+    "wps",
+    "wpscloudsvr",
+    "wpscenter",
+    "et",
+    "wpp",
+    "wpspdf",
+    "ksolaunch",
+]
+auto_close_background = true
+min_age_days = 0
+enabled = true
+
+[[rules]]
+id = "programdata"
+name = "G HUB 缓存与小米电脑管家旧更新包"
+description = "罗技 G HUB 下载缓存和 Timi（小米电脑管家）旧更新安装包；需要管理员权限。"
+category = "programdata"
+mode = "contents"
+paths = [
+    'C:\ProgramData\LGHUB\cache',
+    'C:\ProgramData\Timi Personal Computing\Update',
+]
+requires_admin = true
+processes = [
+    "lghub",
+    "lghub_updater",
+]
+auto_close_background = true
+min_age_days = 0
+enabled = true
