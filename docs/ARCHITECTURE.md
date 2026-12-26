@@ -76,7 +76,7 @@
    - 删除前再次检查保护；递归删除每个子项时也检查保护；
    - reparse point 顶层跳过；递归遇到 reparse 只删除链接本身；
    - 记录成功删除字节/数量、失败错误（每条规则最多 30 条）。
-4. 汇总 `disk_before`/`disk_after`、写入 `logs/clean-YYYYMMDD-HHMMSS.json`、返回 `CleanReport`。
+4. 汇总 `disk_before`/`disk_after`、写入 `logs/clean-YYYYMMDD-HHMMSS-mmm-pid.json`、返回 `CleanReport`。
 
 ### CLI 提权
 
@@ -107,8 +107,8 @@
 
 - 依赖：Rust edition 2024；`eframe 0.38.1`、`windows-sys 0.101.0`、`rayon 1.12`、`serde`/`serde_json`、`toml 1.2.3`、`chrono 0.4`。
 - 构建：`cargo build --release --bins`（或 `build.ps1`，会复制两个 exe 到项目根）。
-- 测试：`cargo test`（4 个单元测试）；CLI 冒烟：`diskclean-cli.exe scan --json`。
-- 发布：`git tag vX.Y.Z`，推送后在 GitHub Releases 上传 zip、两个 exe 和 `SHA256SUMS`；发布说明记录变更和校验值。当前版本 `v0.1.1`。
+- 测试：`cargo test`（7 个单元测试）；CLI 冒烟：`diskclean-cli.exe scan --json`。
+- 发布：`git tag vX.Y.Z`，推送后在 GitHub Releases 上传 zip、两个 exe 和 `SHA256SUMS`；发布说明记录变更和校验值。当前版本 `v0.1.2`。
 
 ## 常用扩展点
 

@@ -6,7 +6,7 @@
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6)
 
-> DiskClean 只删除缓存、日志、旧更新包和中断残留；不会碰个人文件、系统组件和已安装程序，并且删除前会校验路径保护规则。
+> DiskClean 是规则驱动的缓存清理工具：内置规则只指向缓存、日志、旧更新包和中断残留，删除前逐项校验保护清单；保护清单之外的文件不会被规则自动涉及，但自定义规则仍需谨慎。详见 [docs/SAFETY.md](docs/SAFETY.md)。
 
 ## 目录
 
@@ -26,11 +26,11 @@
 
 ### 普通用户
 
-1. 打开 [Releases](https://github.com/AntonStar1A1/diskclean/releases)，下载 `diskclean-v0.1.1-windows-x64.zip` 并解压。
+1. 打开 [Releases](https://github.com/AntonStar1A1/diskclean/releases)，下载 `diskclean-v0.1.2-windows-x64.zip` 并解压。
 2. 双击 `diskclean.exe`（或 `启动 DiskClean.bat`），在 UAC 弹窗点“是”。
 3. 窗口会自动扫描全部规则；默认勾选全部 10 条规则，可按需取消。
 4. 点 **一键清理（已选 N 条）** 执行清理，完成后自动重新扫描并显示释放量。
-5. 每次清理会在 `logs\clean-YYYYMMDD-HHMMSS.json` 生成日志。
+5. 每次清理会在 `logs\clean-YYYYMMDD-HHMMSS-mmm-pid.json` 生成日志。
 
 > **警告**：清理是永久删除（不进入回收站），且一键清理没有二次确认弹窗。执行前请先看扫描结果；有可见窗口的应用会跳过对应规则。
 
@@ -154,7 +154,7 @@ copy target\release\diskclean-cli.exe .
 - `target\release\diskclean.exe`：GUI（约 11.7 MB）
 - `target\release\diskclean-cli.exe`：CLI / AI 接口（约 1 MB）
 
-`build.ps1` 会重新构建并复制两个 exe。测试目前是 4 个单元测试（通配符、环境变量、路径保护、字节格式化）。
+`build.ps1` 会重新构建并复制两个 exe。测试目前是 7 个单元测试（通配符、环境变量/模式、路径别名防护、用户目录/浏览器配置保护、Files 模式目录陷阱、字节格式化等）。
 
 ## 项目结构
 

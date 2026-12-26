@@ -8,7 +8,7 @@
 | --- | --- |
 | 语言/框架 | Rust edition 2024、eframe/egui 0.38.1、windows-sys 0.101.0、rayon |
 | 目标平台 | Windows 10/11 x64 |
-| 版本/许可证 | `0.1.1` / MIT |
+| 版本/许可证 | `0.1.2` / MIT |
 | 二进制 | `diskclean.exe`（GUI）、`diskclean-cli.exe`（CLI + AI 接口） |
 | 规则文件 | 默认程序同目录 `rules.toml`，环境变量 `DISKCLEAN_RULES` 可覆盖 |
 | 日志目录 | 默认程序同目录 `logs\`，环境变量 `DISKCLEAN_LOG_DIR` 可覆盖 |
@@ -20,7 +20,7 @@
 ## 常用命令
 
 ```powershell
-cargo test                                   # 单元测试（当前 4 个）
+cargo test                                   # 单元测试（当前 7 个）
 cargo build --release --bins                 # 构建 GUI + CLI
 .\build.ps1                                  # 构建并复制 exe 到项目根
 .\diskclean-cli.exe scan --json              # 只读扫描

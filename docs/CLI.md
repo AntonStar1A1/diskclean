@@ -39,7 +39,7 @@ diskclean-cli.exe scan [--suggest] [--min-mb N] [--rule ID]... [--json]
 | --- | --- |
 | `--suggest` | 同时执行候选发现，在报告里增加 `candidates` / `candidates_min_bytes` |
 | `--min-mb N` | 候选最小体积，单位 MB（默认 `50`，可为 `0`）；仅与 `--suggest` 一起使用 |
-| `--rule ID` | 只扫描指定规则；可重复，大小写不敏感精确匹配。不指定则扫描所有规则（包括 `enabled=false` 的规则） |
+| `--rule ID` | 只扫描指定规则；支持逗号分隔或重复参数，大小写不敏感精确匹配；包含未知 ID 会报错。不指定则扫描所有规则（包括 `enabled=false` 的规则） |
 | `--json` | 输出 JSON，字段见 [AI.md](AI.md#scanreport) |
 
 扫描默认并行执行各规则；会读取磁盘可用空间、每条规则的目标路径、大小和文件数、占用进程、以及 `needs_admin` / `needs_close` 等状态。它不会修改任何文件。
@@ -93,7 +93,7 @@ diskclean-cli.exe clean --rule ID[,ID...] --yes [--json] [--no-auto-close] [--no
 
 | 参数 | 说明 |
 | --- | --- |
-| `--all` | 清理所有 `enabled=true` 的规则 |
+| `--all` | 清理所有 `enabled=true` 的规则；不能与 `--rule` 同时使用 |
 | `--rule ID[,ID...]` | 指定规则 ID（逗号分隔，也可重复 `--rule`）；显式指定时可用 `enabled=false` 的规则 |
 | `--yes` | **必需**，确认执行清理；缺少时返回错误并且不删除任何文件 |
 | `--json` | 输出 `CleanReport` JSON，见 [AI.md](AI.md#cleanreport) |
@@ -107,7 +107,7 @@ diskclean-cli.exe clean --rule ID[,ID...] --yes [--json] [--no-auto-close] [--no
 3. 非管理员且选中规则里有 `requires_admin=true`、且没有 `--no-elevate` 时：写临时请求文件，通过 `ShellExecuteW("runas")` 以隐藏窗口启动 `diskclean-cli.exe __elevated-clean <req> <res>`，等待结果（最长 900 秒），再把结果 JSON 原样返回。
 4. 普通清理时按规则顺序执行：检查管理员 → 检查进程（可见窗口跳过；仅后台且 `auto_close_background=true` 时用 `taskkill /F` 结束后等 1.2 秒再复查）→ 展开路径 → 逐目标校验保护 → 按 `mode` 删除。
 5. 删除中的占用/权限错误记录到 `errors`（每条规则最多保留 30 条）并计入 `skipped_files` / `partial`；不会中断其他规则。
-6. 生成 `logs\clean-YYYYMMDD-HHMMSS.json`，返回的 `log_path` 为路径；写日志失败时 `log_path` 为 `null`。
+6. 生成 `logs\clean-YYYYMMDD-HHMMSS-mmm-pid.json`，返回的 `log_path` 为路径；写日志失败时 `log_path` 为 `null`。
 
 示例：
 
@@ -124,7 +124,7 @@ diskclean-cli.exe clean --rule temp --yes --no-elevate --json
 ```bat
 diskclean-cli.exe rules list [--json]
 diskclean-cli.exe rules path
-diskclean-cli.exe rules validate [--json]
+diskclean-cli.exe rules validate [--init] [--json]
 diskclean-cli.exe rules add --file RULE.json|- | --rule-json 'RULE_JSON' [--replace] [--json]
 diskclean-cli.exe rules remove ID [--json]
 diskclean-cli.exe rules reset --force [--json]
@@ -132,9 +132,9 @@ diskclean-cli.exe rules reset --force [--json]
 
 | 子命令 | 说明 |
 | --- | --- |
-| `list` | 列出规则；`--json` 返回 `{ok,rules_path,count,rules}` |
+| `list` | 列出规则；默认只读，规则文件不存在时报错，不会自动创建；`--json` 返回 `{ok,rules_path,count,rules}` |
 | `path` | 打印当前规则文件路径（不考虑 `--json`） |
-| `validate` | 解析并校验规则文件；失败时退出码 `1`，`--json` 返回 `{ok:false,errors:[...]}`。文件不存在时会先写入默认规则再校验 |
+| `validate` | 解析并校验规则文件；默认只读，文件不存在时报错；加 `--init` 才创建默认规则。失败时退出码 `1`，`--json` 返回 `{ok:false,errors:[...]}` |
 | `add` | 从 `--file FILE`、`--file -`（标准输入）或 `--rule-json` 读取 JSON；支持单条规则、数组或 RuleFile；`--replace` 覆盖同 ID 规则，否则同 ID 报错；写回前校验 |
 | `remove` | 按 ID（忽略大小写）删除规则；不存在时报错 |
 | `reset` | 必须带 `--force`，恢复内置 10 条默认规则并覆盖当前规则文件 |

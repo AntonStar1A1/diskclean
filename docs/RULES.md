@@ -149,6 +149,8 @@ paths = ["%APPDATA%\\Tencent\\xwechat\\log\\*.xlog"]       # 配合 mode = "file
 - `id` 不重复（大小写不敏感）；
 - `name` 非空；
 - `paths` 非空且无空字符串；
+- 每条路径必须是盘符绝对路径（如 `C:\...`），拒绝 UNC/设备路径（`\\?\`、`\\.\`、`\\host\share`）、相对路径、`.`/`..` 段以及以点或空格结尾的路径段；
+- 路径模式（展开环境变量后）不能指向受保护路径（如 `C:\Windows`、`C:\Users\Public`、`%USERPROFILE%\Projects`、浏览器配置等）；
 - `processes` 无空字符串。
 
-路径是否绝对、环境变量是否存在、目标路径是否受保护在设计上是**运行时**检查（扫描/清理时报告），`rules validate` 不会实际遍历磁盘。
+`rules validate` 不实际遍历磁盘；通配符路径的每个运行时匹配仍会在扫描/清理时再次检查保护。`rules list` 和 `rules validate` 默认只读，规则文件不存在时报错；`rules validate --init` 可显式创建默认规则文件。

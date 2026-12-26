@@ -3,6 +3,7 @@ use std::fs;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
+use windows_sys::Win32::Storage::FileSystem::{GetFullPathNameW, GetLongPathNameW};
 
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
 
@@ -160,12 +161,95 @@ pub fn match_path_pattern(path: &str, pattern: &str) -> bool {
         .all(|(pattern_seg, path_seg)| wildcard_match(path_seg, pattern_seg))
 }
 
+/// Check that a Windows path is a plain drive-letter absolute path and has no
+/// dangerous aliases (`.`, `..`, trailing dot/space, device/UNC prefixes).
+/// Returns the normalized string (wildcards are preserved, not resolved).
+pub fn normalize_rule_pattern(pattern: &str) -> Result<(String, bool), String> {
+    let expanded = expand_env(pattern)?;
+    let s = normalize_slashes(&expanded);
+    if s.starts_with("\\\\") {
+        return Err(format!("不支持 UNC 或设备路径: {pattern}"));
+    }
+    let b = s.as_bytes();
+    if b.len() < 3 || !b[0].is_ascii_alphabetic() || b[1] != b':' || b[2] != b'\\' {
+        return Err(format!("路径必须是盘符绝对路径（如 C:\\...）: {pattern}"));
+    }
+    let mut segs = Vec::new();
+    for seg in s[3..].split('\\') {
+        if seg.is_empty() {
+            continue;
+        }
+        if seg == "." || seg == ".." {
+            return Err(format!("路径不能包含 . 或 .. 段: {pattern}"));
+        }
+        if seg.ends_with('.') || seg.ends_with(' ') {
+            return Err(format!("路径段不能以点或空格结尾: {pattern}"));
+        }
+        if seg
+            .chars()
+            .any(|c| matches!(c, ':' | '<' | '>' | '"' | '|' | '\0') || c.is_control())
+        {
+            return Err(format!("路径段包含非法字符: {pattern}"));
+        }
+        segs.push(seg.to_string());
+    }
+    if segs.is_empty() {
+        return Err(format!("规则不能指向磁盘根目录: {pattern}"));
+    }
+    let normalized = format!("{}\\{}", &s[..2], segs.join("\\"));
+    Ok((normalized, pattern_has_wildcards(&expanded)))
+}
+
+/// Convert a path to its long/full form via Win32 (used for protection checks).
+/// Wildcard strings are returned unchanged. Falls back to the lexical form
+/// when the path does not exist yet.
+pub fn long_path_for_protection(path: &str) -> String {
+    let raw = normalize_slashes(path);
+    if pattern_has_wildcards(&raw) {
+        return raw;
+    }
+    let w: Vec<u16> = raw.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut full = Vec::<u16>::new();
+    unsafe {
+        let n = GetFullPathNameW(w.as_ptr(), 0, std::ptr::null_mut(), std::ptr::null_mut());
+        if n > 0 {
+            let mut buf = vec![0u16; n as usize + 1];
+            let n2 = GetFullPathNameW(
+                w.as_ptr(),
+                buf.len() as u32,
+                buf.as_mut_ptr(),
+                std::ptr::null_mut(),
+            );
+            if n2 > 0 && (n2 as usize) < buf.len() {
+                full = buf[..n2 as usize].to_vec();
+            }
+        }
+    }
+    if full.is_empty() {
+        return raw;
+    }
+    let mut long_buf: Vec<u16> = Vec::new();
+    unsafe {
+        let n = GetLongPathNameW(full.as_ptr(), std::ptr::null_mut(), 0);
+        if n > 0 {
+            let mut buf = vec![0u16; n as usize + 1];
+            let n2 = GetLongPathNameW(full.as_ptr(), buf.as_mut_ptr(), buf.len() as u32);
+            if n2 > 0 && (n2 as usize) < buf.len() {
+                long_buf = buf[..n2 as usize].to_vec();
+            }
+        }
+    }
+    if !long_buf.is_empty() {
+        return String::from_utf16_lossy(&long_buf);
+    }
+    String::from_utf16_lossy(&full)
+}
+
 /// Expand a rule path pattern (env + segment wildcards) to existing paths.
 /// Literal patterns are returned even when missing (exists=false is reported
 /// by the scanner). Wildcard patterns only return existing matches.
 pub fn expand_pattern(pattern: &str) -> Result<(Vec<PathBuf>, bool), String> {
-    let expanded = expand_env(pattern)?;
-    let wildcard = pattern_has_wildcards(&expanded);
+    let (expanded, wildcard) = normalize_rule_pattern(pattern)?;
     let (root, segs) = split_abs(&expanded);
     if root.is_empty() {
         return Err(format!("路径必须是绝对路径: {pattern}"));
@@ -207,11 +291,19 @@ pub fn expand_pattern(pattern: &str) -> Result<(Vec<PathBuf>, bool), String> {
 
 pub fn expand_rule(rule: &Rule) -> Result<Vec<ExpandedPattern>, String> {
     let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for pat in &rule.paths {
         let (paths, wildcard) = expand_pattern(pat)?;
+        let mut unique = Vec::new();
+        for p in paths {
+            let key = p.to_string_lossy().to_ascii_lowercase();
+            if seen.insert(key) {
+                unique.push(p);
+            }
+        }
         out.push(ExpandedPattern {
             pattern: pat.clone(),
-            paths,
+            paths: unique,
             wildcard,
         });
     }
@@ -277,6 +369,14 @@ fn protect_specs() -> Vec<ProtectSpec> {
             allow: &["%LOCALAPPDATA%\\Programs\\.@*-aidesktop.ready-*"],
         },
         ProtectSpec {
+            root: "C:\\Users",
+            allow: &["%USERPROFILE%\\AppData", "%USERPROFILE%\\.npm"],
+        },
+        ProtectSpec {
+            root: "%USERPROFILE%",
+            allow: &["%USERPROFILE%\\AppData", "%USERPROFILE%\\.npm"],
+        },
+        ProtectSpec {
             root: "%APPDATA%\\npm",
             allow: &["%APPDATA%\\npm\\node_modules\\@anthropic-ai\\.claude-code-*"],
         },
@@ -290,6 +390,38 @@ fn protect_specs() -> Vec<ProtectSpec> {
                 "%APPDATA%\\kingsoft\\wps\\addons\\pool",
                 "%APPDATA%\\kingsoft\\wps\\addons\\data",
             ],
+        },
+        ProtectSpec {
+            root: "%APPDATA%\\Microsoft",
+            allow: &[],
+        },
+        ProtectSpec {
+            root: "%APPDATA%\\Mozilla",
+            allow: &[],
+        },
+        ProtectSpec {
+            root: "%APPDATA%\\Code",
+            allow: &[],
+        },
+        ProtectSpec {
+            root: "%LOCALAPPDATA%\\Google",
+            allow: &[],
+        },
+        ProtectSpec {
+            root: "%LOCALAPPDATA%\\Chromium",
+            allow: &[],
+        },
+        ProtectSpec {
+            root: "%LOCALAPPDATA%\\Packages",
+            allow: &[],
+        },
+        ProtectSpec {
+            root: "%LOCALAPPDATA%\\Microsoft\\Windows",
+            allow: &[],
+        },
+        ProtectSpec {
+            root: "C:\\Users\\Public",
+            allow: &[],
         },
         ProtectSpec {
             root: "C:\\ProgramData\\LGHUB",
@@ -407,10 +539,10 @@ fn protect_specs() -> Vec<ProtectSpec> {
 /// Used to flag candidates that would otherwise swallow user/system data.
 pub fn contains_protected(path: &Path) -> bool {
     let raw = path.to_string_lossy().replace('/', "\\");
-    let s = trim_trailing_sep(&raw);
+    let s = trim_trailing_sep(&long_path_for_protection(&raw));
     for spec in protect_specs() {
         if let Ok(root) = expand_env(spec.root) {
-            let root = trim_trailing_sep(&root);
+            let root = trim_trailing_sep(&long_path_for_protection(&root));
             if is_under_str(&root, &s) {
                 return true;
             }
@@ -421,12 +553,26 @@ pub fn contains_protected(path: &Path) -> bool {
 
 /// Returns Some(reason) when the path is protected and must not be removed.
 pub fn is_protected(path: &Path) -> Option<String> {
-    let raw = path.to_string_lossy().replace('/', "\\");
-    let s = trim_trailing_sep(&raw);
-    if s.is_empty() {
+    let raw = normalize_slashes(&path.to_string_lossy());
+    if raw.is_empty() {
         return Some("空路径".into());
     }
-    if Path::new(&raw).parent().is_none() {
+    // Only plain drive-letter paths are accepted. This blocks UNC, device
+    // (`\\?\`, `\\.\`) and relative paths from bypassing the protection table.
+    let b = raw.as_bytes();
+    if b.len() < 3 || !b[0].is_ascii_alphabetic() || b[1] != b':' || b[2] != b'\\' {
+        return Some("不支持的路径形式（仅允许盘符绝对路径）".into());
+    }
+    for seg in raw[3..].split('\\') {
+        if seg.is_empty() {
+            continue;
+        }
+        if seg == "." || seg == ".." || seg.ends_with('.') || seg.ends_with(' ') {
+            return Some("路径包含 .、.. 或以点/空格结尾的路径段".into());
+        }
+    }
+    let s = trim_trailing_sep(&long_path_for_protection(&raw));
+    if Path::new(&s).parent().is_none() {
         return Some("磁盘根目录受保护".into());
     }
     // Exact root directories are never deletable themselves.
@@ -436,16 +582,17 @@ pub fn is_protected(path: &Path) -> Option<String> {
         "%APPDATA%",
         "%PROGRAMDATA%",
         "%SystemRoot%",
+        "C:\\Users",
     ] {
         if let Ok(e) = expand_env(exact) {
-            if s.eq_ignore_ascii_case(&trim_trailing_sep(&e)) {
+            if s.eq_ignore_ascii_case(&trim_trailing_sep(&long_path_for_protection(&e))) {
                 return Some(format!("根目录受保护: {exact}"));
             }
         }
     }
     for spec in protect_specs() {
         let root = match expand_env(spec.root) {
-            Ok(v) => trim_trailing_sep(&v),
+            Ok(v) => trim_trailing_sep(&long_path_for_protection(&v)),
             Err(_) => continue,
         };
         if !is_under_str(&s, &root) {
@@ -630,6 +777,10 @@ pub fn delete_for_mode(
             }
         }
         RuleMode::Files => {
+            if !meta0.is_file() {
+                stats.error(format!("目标不是文件: {}", target.display()));
+                return;
+            }
             if min_age_days > 0 {
                 let info = inspect_path(target);
                 if !is_old_enough(info.newest, min_age_days) {
@@ -682,5 +833,71 @@ mod tests {
         assert!(is_protected(&p).is_none());
         let q = PathBuf::from(&appdata).join("npm").join("node_modules").join("claude-code");
         assert!(is_protected(&q).is_some());
+    }
+
+    #[test]
+    fn rejects_path_aliases() {
+        for p in [
+            "C:\\Windows\\Temp\\..\\System32",
+            "C:\\Windows.\\System32",
+            "\\\\?\\C:\\Windows\\System32",
+            "\\\\.\\C:\\Windows\\System32",
+            "\\\\localhost\\C$\\Windows\\System32",
+            "relative\\path",
+        ] {
+            assert!(is_protected(Path::new(p)).is_some(), "should reject {p}");
+        }
+        for p in [
+            "C:\\Windows\\Temp\\..\\System32",
+            "C:\\Windows.\\System32",
+            "\\\\?\\C:\\Windows\\System32",
+            "C:\\",
+            "relative\\path",
+        ] {
+            assert!(normalize_rule_pattern(p).is_err(), "should reject pattern {p}");
+        }
+    }
+
+    #[test]
+    fn protects_user_and_known_profiles() {
+        assert!(is_protected(Path::new("C:\\Users")).is_some());
+        assert!(is_protected(Path::new("C:\\Users\\Public\\x")).is_some());
+        let profile = std::env::var("USERPROFILE").unwrap();
+        let projects = PathBuf::from(&profile).join("Projects").join("x");
+        assert!(is_protected(&projects).is_some());
+        let local = std::env::var("LOCALAPPDATA").unwrap();
+        let chrome = PathBuf::from(&local)
+            .join("Google")
+            .join("Chrome")
+            .join("User Data")
+            .join("Default")
+            .join("History");
+        assert!(is_protected(&chrome).is_some());
+        let packages = PathBuf::from(&local).join("Packages").join("x");
+        assert!(is_protected(&packages).is_some());
+        let npm_cache = PathBuf::from(&local).join("npm-cache");
+        assert!(is_protected(&npm_cache).is_none());
+        let temp = PathBuf::from(&local).join("Temp").join("x.tmp");
+        assert!(is_protected(&temp).is_none());
+    }
+
+    #[test]
+    fn files_mode_never_deletes_directory() {
+        let base = std::env::temp_dir().join(format!(
+            "diskclean-files-mode-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let dir_target = base.join("trap.xlog");
+        fs::create_dir_all(&dir_target).unwrap();
+        fs::write(dir_target.join("inner.txt"), "keep").unwrap();
+        let mut stats = DelStats::default();
+        let mut recent = 0;
+        delete_for_mode(&dir_target, RuleMode::Files, 0, &mut stats, &mut recent);
+        assert!(dir_target.exists());
+        assert!(dir_target.join("inner.txt").exists());
+        assert!(!stats.errors.is_empty());
+        let _ = fs::remove_dir_all(&base);
     }
 }

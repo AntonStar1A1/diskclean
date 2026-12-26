@@ -6,6 +6,21 @@
 
 （暂无）
 
+## [0.1.2] - 2026-12-26
+
+### 安全与正确性
+
+- 路径保护加固：拒绝 `.`/`..`、尾随点/空格、UNC/设备路径、相对路径；保护匹配使用 `GetFullPathNameW` + `GetLongPathNameW` 规范化后的路径。
+- 扩大保护范围：`C:\Users`、当前用户非 AppData 目录、Chrome/Chromium User Data、`%LOCALAPPDATA%\Packages`、Microsoft/Mozilla/Code 配置等。
+- 规则校验（`rules add` / `rules validate`）拒绝危险路径和受保护路径。
+- `Files` 模式删除入口再次校验目标必须是文件，避免同名目录被递归删除。
+- `format_scan_text` 修正重复使用 `total_bytes` 的汇总 bug；`error_count` 不再重复计数。
+- `scan --rule` 支持逗号分隔并校验未知 ID；`clean --all` 与 `--rule` 互斥。
+- `rules list` / `rules validate` 默认只读，支持 `validate --init` 显式初始化。
+- 提权结果校验 `ok`，失败时返回非零退出码。
+- 清理日志文件名带毫秒和 PID，避免同秒覆盖。
+- 新增路径别名、用户目录保护、Files 模式目录陷阱等单元测试（共 7 个）。
+
 ## [0.1.1] - 2026-12-26
 
 ### 文档
@@ -41,6 +56,7 @@
 
 `npm-cache`、`electron-updater`、`install-staging`、`edge-cache`、`firefox-cache`、`playwright`、`temp`、`wechat-logs`、`wps-addons`、`programdata`。
 
-[Unreleased]: https://github.com/AntonStar1A1/diskclean/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/AntonStar1A1/diskclean/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/AntonStar1A1/diskclean/releases/tag/v0.1.2
 [0.1.1]: https://github.com/AntonStar1A1/diskclean/releases/tag/v0.1.1
 [0.1.0]: https://github.com/AntonStar1A1/diskclean/releases/tag/v0.1.0

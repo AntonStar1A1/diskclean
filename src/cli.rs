@@ -3,7 +3,7 @@ use diskclean::fsutil::expand_env;
 use diskclean::model::{
     format_bytes, CleanReport, Rule, RuleFile, SuggestReport,
 };
-use diskclean::rules::{load_rules, rules_path, save_rules, upsert_rule};
+use diskclean::rules::{load_rules, load_rules_existing, rules_path, save_rules, upsert_rule};
 use diskclean::scan::{format_scan_text, scan_rules, scan_with_suggestions};
 use diskclean::suggest::{default_suggest_roots, suggest_and_report};
 use diskclean::winutil::{is_admin, shell_execute_runas};
@@ -127,7 +127,14 @@ fn cmd_scan(args: &[String]) -> i32 {
             "--rule" => {
                 i += 1;
                 match args.get(i) {
-                    Some(v) => filter.push(v.to_ascii_lowercase()),
+                    Some(v) => {
+                        for part in v.split(',') {
+                            let p = part.trim();
+                            if !p.is_empty() {
+                                filter.push(p.to_ascii_lowercase());
+                            }
+                        }
+                    }
                     None => return emit_error(json, "--rule 缺少参数"),
                 }
             }
@@ -143,6 +150,19 @@ fn cmd_scan(args: &[String]) -> i32 {
     let rules_list: Vec<Rule> = if filter.is_empty() {
         rf.rules.clone()
     } else {
+        let unknown: Vec<String> = {
+            let mut u: Vec<String> = filter
+                .iter()
+                .filter(|want| !rf.rules.iter().any(|r| r.id.eq_ignore_ascii_case(want)))
+                .cloned()
+                .collect();
+            u.sort();
+            u.dedup();
+            u
+        };
+        if !unknown.is_empty() {
+            return emit_error(json, &format!("未知规则: {}", unknown.join(", ")));
+        }
         rf.rules
             .iter()
             .filter(|r| filter.contains(&r.id.to_ascii_lowercase()))
@@ -223,6 +243,9 @@ fn cmd_clean(args: &[String]) -> i32 {
     }
     if !yes {
         return emit_error(json, "clean 需要 --yes 确认（或由用户明确授权后调用）");
+    }
+    if all && !rule_ids.is_empty() {
+        return emit_error(json, "--all 与 --rule 不能同时使用");
     }
     if !all && rule_ids.is_empty() {
         return emit_error(json, "clean 需要 --all 或 --rule ID");
@@ -313,20 +336,31 @@ fn elevate_clean(rp: &Path, ids: &[String], auto_close: bool, json: bool) -> i32
             let text = match fs::read_to_string(&res_path) {
                 Ok(t) => t,
                 Err(e) => {
+                    let _ = fs::remove_file(&res_path);
+                    let _ = fs::remove_file(&req_path);
                     return emit_error(json, &format!("读取管理员结果失败: {e}"));
                 }
             };
             let _ = fs::remove_file(&res_path);
             let _ = fs::remove_file(&req_path);
+            let parsed: Result<serde_json::Value, _> = serde_json::from_str(&text);
+            let ok = parsed
+                .as_ref()
+                .ok()
+                .and_then(|v| v.get("ok"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             if json {
                 println!("{text}");
             } else {
                 match serde_json::from_str::<CleanReport>(&text) {
                     Ok(rep) => print!("{}", format_clean_text(&rep)),
-                    Err(_) => println!("{text}"),
+                    Err(_) => {
+                        eprintln!("{text}");
+                    }
                 }
             }
-            return 0;
+            return if ok { 0 } else { 2 };
         }
         sleep(Duration::from_millis(150));
     }
@@ -463,7 +497,7 @@ fn format_suggest_text(rep: &SuggestReport) -> String {
 
 fn cmd_rules(args: &[String]) -> i32 {
     if args.is_empty() || matches!(args[0].as_str(), "help" | "--help" | "-h") {
-        println!("rules list [--json] | rules path | rules validate [--json] | rules add --file FILE|- | --rule-json JSON [--replace] [--json] | rules remove ID [--json] | rules reset --force [--json]");
+        println!("rules list [--json] | rules path | rules validate [--init] [--json] | rules add --file FILE|- | --rule-json JSON [--replace] [--json] | rules remove ID [--json] | rules reset --force [--json]");
         return 0;
     }
     let json = has_flag(&args[1..], "--json");
@@ -474,7 +508,7 @@ fn cmd_rules(args: &[String]) -> i32 {
         }
         "list" => {
             let rp = rules_path();
-            let rf = match load_rules(&rp) {
+            let rf = match load_rules_existing(&rp) {
                 Ok(rf) => rf,
                 Err(e) => return emit_error(json, &e),
             };
@@ -506,7 +540,12 @@ fn cmd_rules(args: &[String]) -> i32 {
         }
         "validate" => {
             let rp = rules_path();
-            let res = load_rules(&rp);
+            let init = has_flag(&args[1..], "--init");
+            let res = if init && !rp.exists() {
+                load_rules(&rp)
+            } else {
+                load_rules_existing(&rp)
+            };
             match res {
                 Ok(rf) => {
                     if json {

@@ -127,10 +127,11 @@ pub fn scan_rule(rule: &Rule, admin: bool, procs: &[ProcInfo]) -> RuleScan {
                 for path in ep.paths {
                     let ts = scan_target(path.as_path(), rule.mode, rule.min_age_days);
                     if ts.status == "error" || ts.status == "protected" {
-                        error_count += 1;
                         error_messages.push(ts.message.clone());
+                        error_count += ts.error_count.max(1);
+                    } else {
+                        error_count += ts.error_count;
                     }
-                    error_count += ts.error_count;
                     skipped_recent += ts.skipped_recent_bytes;
                     total_bytes += ts.bytes;
                     total_files += ts.files;
@@ -424,7 +425,7 @@ pub fn format_scan_text(rep: &ScanReport) -> String {
     }
     s.push_str(&format!(
         "合计可回收 {}（{} 个文件）；全部规则潜在 {}；可立即清理 {}（仅状态 ok 的规则）\n",
-        format_bytes(rep.total_bytes),
+        format_bytes(rep.total_reclaimable_bytes),
         rep.total_files,
         format_bytes(rep.total_bytes),
         format_bytes(rep.total_reclaimable_bytes)

@@ -16,6 +16,8 @@ DiskClean 的目标是“默认安全地清理缓存”，但清理操作本身�
 
 `is_protected` 在扫描和删除时都会检查；删除递归时每个文件/目录都会再次检查。保护采用“根目录 + 允许例外”的模式：位于受保护根之下的一切路径都受保护，除非路径本身或其祖先匹配 `allow` 列表。
 
+路径会先经过规范化检查：只接受盘符绝对路径（如 `C:\...`），拒绝 UNC/设备路径（`\\?\`、`\\.\`、`\\host\share`）、相对路径、`.`/`..` 段、以点或空格结尾的段；随后用 Win32 `GetFullPathNameW` + `GetLongPathNameW` 解析长路径/8.3 短名后再匹配保护清单。规则在 `rules add` / `rules validate` 阶段也会做同样的路径校验，指向受保护路径或危险形式的规则会被拒绝。
+
 ### 精确根目录
 
 以下目录**本身**永远不会被删除：
@@ -31,7 +33,17 @@ DiskClean 的目标是“默认安全地清理缓存”，但清理操作本身�
 
 | 受保护根 | 允许删除的例外（`allow` 模式） |
 | --- | --- |
+| `C:\Users` | `%USERPROFILE%\AppData`、`%USERPROFILE%\.npm` |
+| `%USERPROFILE%` | `%USERPROFILE%\AppData`、`%USERPROFILE%\.npm` |
 | `%LOCALAPPDATA%\Programs` | `%LOCALAPPDATA%\Programs\.@*-aidesktop.ready-*` |
+| `%APPDATA%\Microsoft` | 无 |
+| `%APPDATA%\Mozilla` | 无 |
+| `%APPDATA%\Code` | 无 |
+| `%LOCALAPPDATA%\Google` | 无 |
+| `%LOCALAPPDATA%\Chromium` | 无 |
+| `%LOCALAPPDATA%\Packages` | 无 |
+| `%LOCALAPPDATA%\Microsoft\Windows` | 无 |
+| `C:\Users\Public` | 无 |
 | `%APPDATA%\npm` | `%APPDATA%\npm\node_modules\@anthropic-ai\.claude-code-*` |
 | `%APPDATA%\Tencent` | `%APPDATA%\Tencent\xwechat\log\*.xlog` |
 | `%APPDATA%\kingsoft` | `%APPDATA%\kingsoft\wps\addons\pool`、`%APPDATA%\kingsoft\wps\addons\data` |

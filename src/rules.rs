@@ -189,13 +189,26 @@ pub fn default_rules() -> Vec<Rule> {
     ]
 }
 
+fn load_rules_existing_impl(path: &Path) -> Result<RuleFile, String> {
+    let text = fs::read_to_string(path).map_err(|e| format!("读取规则文件 {} 失败: {e}", path.display()))?;
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    let rf: RuleFile = toml::from_str(text).map_err(|e| format!("解析规则文件 {} 失败: {e}", path.display()))?;
+    validate_rule_file(&rf)?;
+    Ok(rf)
+}
+
+/// Load rules without creating a file (for read-only commands).
+pub fn load_rules_existing(path: &Path) -> Result<RuleFile, String> {
+    if !path.exists() {
+        return Err(format!("规则文件不存在: {}", path.display()));
+    }
+    load_rules_existing_impl(path)
+}
+
+/// Load rules, creating the default rules file when it does not exist yet.
 pub fn load_rules(path: &Path) -> Result<RuleFile, String> {
     if path.exists() {
-        let text = fs::read_to_string(path).map_err(|e| format!("读取规则文件 {} 失败: {e}", path.display()))?;
-        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-        let rf: RuleFile = toml::from_str(text).map_err(|e| format!("解析规则文件 {} 失败: {e}", path.display()))?;
-        validate_rule_file(&rf)?;
-        Ok(rf)
+        load_rules_existing_impl(path)
     } else {
         let rf = RuleFile::new(default_rules());
         save_rules(path, &rf)?;
@@ -238,8 +251,14 @@ pub fn validate_rule(rule: &Rule) -> Result<(), String> {
     if rule.paths.iter().any(|p| p.trim().is_empty()) {
         return Err(format!("规则 {} 含有空路径", rule.id));
     }
-    if let RuleMode::Files | RuleMode::Contents = rule.mode {
-        // nothing extra; wildcards/files are valid for both
+    for p in &rule.paths {
+        let (normalized, _) = crate::fsutil::normalize_rule_pattern(p)
+            .map_err(|e| format!("规则 {} 路径无效: {e}", rule.id))?;
+        if let Some(reason) =
+            crate::fsutil::is_protected(std::path::Path::new(&normalized))
+        {
+            return Err(format!("规则 {} 指向受保护路径（{reason}）: {p}", rule.id));
+        }
     }
     for p in &rule.processes {
         if p.trim().is_empty() {

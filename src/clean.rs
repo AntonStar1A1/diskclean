@@ -203,7 +203,11 @@ pub fn clean_rules(
 fn write_log(report: &mut CleanReport) -> Result<(), String> {
     let dir = log_dir();
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let name = format!("clean-{}.json", Local::now().format("%Y%m%d-%H%M%S"));
+    let name = format!(
+        "clean-{}-{}.json",
+        Local::now().format("%Y%m%d-%H%M%S-%3f"),
+        std::process::id()
+    );
     let path = dir.join(name);
     report.log_path = Some(path.to_string_lossy().to_string());
     let text = serde_json::to_string_pretty(report).map_err(|e| e.to_string())?;
