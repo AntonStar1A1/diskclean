@@ -4,12 +4,26 @@
 
 ## [Unreleased]
 
+（暂无）
+
+## [0.1.1] - 2026-12-26
+
 ### 文档
 
 - 重写 `README.md`，补充快速开始、默认规则表、图形界面、CLI/AI 速查、文档索引和限制说明。
-- 新增 `AGENTS.md`（AI/Agent 仓库指南）。
-- 新增 `docs/CLI.md`、`docs/AI.md`、`docs/RULES.md`、`docs/SAFETY.md`、`docs/ARCHITECTURE.md`、`CONTRIBUTING.md`。
-- 完善 `src/cli.rs` 帮助文本与 `rules.toml` 注释头，使命令行帮助与文档保持一致。
+- 新增 `AGENTS.md`（AI/Agent 仓库指南）、`CONTRIBUTING.md`、`CHANGELOG.md`。
+- 新增 `docs/CLI.md`、`docs/AI.md`、`docs/RULES.md`、`docs/SAFETY.md`、`docs/ARCHITECTURE.md`。
+
+### 清理
+
+- 删除未被使用的内部函数 `scan::disk_of`、`winutil::disk_info_for` 和无用字段 `DelStats::skipped_dirs`。
+- 移除 `suggest::suggest_and_report` 上多余的 `#[allow(dead_code)]` 标记。
+- `.gitignore` 改为忽略整个 `logs/` 目录。
+- 同步 `src/cli.rs` 帮助文本和 `rules.toml` 注释头，使其与文档一致。
+
+### 构建
+
+- 重新构建并更新根目录 `diskclean.exe`、`diskclean-cli.exe`；`v0.1.1` 发布包附带完整文档。
 
 ## [0.1.0] - 2026-12-26
 
@@ -27,5 +41,6 @@
 
 `npm-cache`、`electron-updater`、`install-staging`、`edge-cache`、`firefox-cache`、`playwright`、`temp`、`wechat-logs`、`wps-addons`、`programdata`。
 
-[Unreleased]: https://github.com/AntonStar1A1/diskclean/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/AntonStar1A1/diskclean/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/AntonStar1A1/diskclean/releases/tag/v0.1.1
 [0.1.0]: https://github.com/AntonStar1A1/diskclean/releases/tag/v0.1.0

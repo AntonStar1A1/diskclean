@@ -2,7 +2,7 @@ use crate::fsutil::{
     expand_rule, inspect_path, is_old_enough, is_protected,
 };
 use crate::model::{
-    format_bytes, DiskInfo, Rule, RuleMode, RuleScan, ScanReport, TargetScan, SCHEMA_VERSION,
+    format_bytes, Rule, RuleMode, RuleScan, ScanReport, TargetScan, SCHEMA_VERSION,
 };
 use crate::suggest::{default_suggest_roots, suggest_roots};
 use crate::winutil::{disk_info, list_processes, ProcInfo};
@@ -430,9 +430,4 @@ pub fn format_scan_text(rep: &ScanReport) -> String {
         format_bytes(rep.total_reclaimable_bytes)
     ));
     s
-}
-
-#[allow(dead_code)]
-pub fn disk_of(rep: &ScanReport) -> &DiskInfo {
-    &rep.disk
 }

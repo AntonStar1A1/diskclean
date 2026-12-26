@@ -257,7 +257,6 @@ pub fn suggest_roots(roots: &[PathBuf], rules: &[Rule], min_bytes: u64) -> Vec<C
     candidates
 }
 
-#[allow(dead_code)]
 pub fn suggest_and_report(
     roots: &[PathBuf],
     rules: &[Rule],

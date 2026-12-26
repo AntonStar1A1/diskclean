@@ -26,7 +26,7 @@
 
 ### 普通用户
 
-1. 打开 [Releases](https://github.com/AntonStar1A1/diskclean/releases)，下载 `diskclean-v0.1.0-windows-x64.zip` 并解压。
+1. 打开 [Releases](https://github.com/AntonStar1A1/diskclean/releases)，下载 `diskclean-v0.1.1-windows-x64.zip` 并解压。
 2. 双击 `diskclean.exe`（或 `启动 DiskClean.bat`），在 UAC 弹窗点“是”。
 3. 窗口会自动扫描全部规则；默认勾选全部 10 条规则，可按需取消。
 4. 点 **一键清理（已选 N 条）** 执行清理，完成后自动重新扫描并显示释放量。

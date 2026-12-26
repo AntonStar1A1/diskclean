@@ -108,7 +108,7 @@
 - 依赖：Rust edition 2024；`eframe 0.38.1`、`windows-sys 0.101.0`、`rayon 1.12`、`serde`/`serde_json`、`toml 1.2.3`、`chrono 0.4`。
 - 构建：`cargo build --release --bins`（或 `build.ps1`，会复制两个 exe 到项目根）。
 - 测试：`cargo test`（4 个单元测试）；CLI 冒烟：`diskclean-cli.exe scan --json`。
-- 发布：`git tag vX.Y.Z`，推送后在 GitHub Releases 上传 zip、两个 exe 和 `SHA256SUMS`；发布说明记录变更和校验值。当前版本 `v0.1.0`。
+- 发布：`git tag vX.Y.Z`，推送后在 GitHub Releases 上传 zip、两个 exe 和 `SHA256SUMS`；发布说明记录变更和校验值。当前版本 `v0.1.1`。
 
 ## 常用扩展点
 

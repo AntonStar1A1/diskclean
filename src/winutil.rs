@@ -56,39 +56,6 @@ pub fn disk_info() -> DiskInfo {
     }
 }
 
-pub fn disk_info_for(path: &Path) -> DiskInfo {
-    let drive = path
-        .components()
-        .next()
-        .map(|c| c.as_os_str().to_string_lossy().to_string())
-        .filter(|s| s.len() == 2 && s.ends_with(':'))
-        .unwrap_or_else(|| std::env::var("SystemDrive").unwrap_or_else(|_| "C:".to_string()));
-    let root_w = wide(&format!("{drive}\\"));
-    let mut free_to_caller: u64 = 0;
-    let mut total: u64 = 0;
-    let mut free: u64 = 0;
-    let ok = unsafe {
-        GetDiskFreeSpaceExW(
-            root_w.as_ptr(),
-            &mut free_to_caller,
-            &mut total,
-            &mut free,
-        )
-    };
-    if ok == 0 {
-        return DiskInfo {
-            drive,
-            total_bytes: 0,
-            free_bytes: 0,
-        };
-    }
-    DiskInfo {
-        drive,
-        total_bytes: total,
-        free_bytes: free_to_caller,
-    }
-}
-
 unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: windows_sys::Win32::Foundation::LPARAM) -> i32 {
     let set = unsafe { &mut *(lparam as *mut HashSet<u32>) };
     unsafe {

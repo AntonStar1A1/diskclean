@@ -26,7 +26,6 @@ pub struct DelStats {
     pub freed_bytes: u64,
     pub deleted_files: u64,
     pub skipped_files: u64,
-    pub skipped_dirs: u64,
     pub errors: Vec<String>,
 }
 
@@ -555,10 +554,9 @@ pub fn delete_entry(path: &Path, stats: &mut DelStats) {
         match fs::remove_dir(path) {
             Ok(()) => {}
             Err(_) => {
-                // If anything is left inside (locked files), the dir stays.
-                if fs::read_dir(path).map(|mut d| d.next().is_some()).unwrap_or(false) {
-                    stats.skipped_dirs += 1;
-                } else {
+                // Locked/unremoved children were already reported; an empty
+                // directory that still cannot be removed is an error.
+                if !fs::read_dir(path).map(|mut d| d.next().is_some()).unwrap_or(false) {
                     stats.error(format!("无法删除目录: {}", path.display()));
                 }
             }

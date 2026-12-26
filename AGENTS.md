@@ -8,7 +8,7 @@
 | --- | --- |
 | 语言/框架 | Rust edition 2024、eframe/egui 0.38.1、windows-sys 0.101.0、rayon |
 | 目标平台 | Windows 10/11 x64 |
-| 版本/许可证 | `0.1.0` / MIT |
+| 版本/许可证 | `0.1.1` / MIT |
 | 二进制 | `diskclean.exe`（GUI）、`diskclean-cli.exe`（CLI + AI 接口） |
 | 规则文件 | 默认程序同目录 `rules.toml`，环境变量 `DISKCLEAN_RULES` 可覆盖 |
 | 日志目录 | 默认程序同目录 `logs\`，环境变量 `DISKCLEAN_LOG_DIR` 可覆盖 |

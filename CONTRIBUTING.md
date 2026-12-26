@@ -57,7 +57,7 @@ GUI 验证：`.\diskclean.exe --no-elevate`（仅测试模式，跳过管理员�
    - `diskclean-vX.Y.Z-SHA256SUMS.txt`
 6. 发布说明中写明新功能、破坏性变更（如有）和校验方法。
 
-当前发布示例：`v0.1.0`（标签和 Release 已存在）。
+当前发布示例：`v0.1.1`（标签和 Release 已存在）。
 
 ## Issue / PR 建议包含
 

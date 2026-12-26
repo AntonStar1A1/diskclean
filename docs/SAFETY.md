@@ -92,7 +92,7 @@ DiskClean 的目标是“默认安全地清理缓存”，但清理操作本身�
 - `scan` 中 `total_files` 是所有规则文件数之和；`total_reclaimable_bytes` 只汇总 `status == "ok"` 的规则，`needs_admin` / `needs_close` 的规则仍计入 `total_bytes` 但不计入可立即清理量。
 - `scan` 不会修改文件；`clean` 才执行删除。
 - 日志写失败不会导致清理失败，但 `log_path` 会为 `null`。
-- 错误列表每条规则最多保留 30 条；`skipped_dirs` 在内部统计但未暴露到 JSON 顶层字段。
+- 错误列表每条规则最多保留 30 条；占用文件导致无法删除的目录会被保留，不会产生单独的目录跳过字段。
 
 ## 候选发现的保护判断
 
