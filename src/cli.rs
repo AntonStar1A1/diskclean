@@ -17,25 +17,29 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 const HELP: &str = "\
-diskclean-cli — DiskClean 的 AI/命令行接口（所有命令都支持 --json 输出）
+diskclean-cli — DiskClean 的 AI/命令行接口（主要命令支持 --json 输出）
 
 用法:
-  diskclean-cli scan [--suggest] [--min-mb N] [--rule ID] [--json]
+  diskclean-cli scan [--suggest] [--min-mb N] [--rule ID]... [--json]
       扫描规则目标，输出每条规则的大小、状态、是否可清理。
-      --suggest 同时扫描 %LOCALAPPDATA%、%APPDATA%、%PROGRAMDATA% 下的大目录/
-      缓存类候选，给出候选规则草稿和覆盖情况，供 AI 判断是否新增规则。
-  diskclean-cli clean --all [--yes] [--json]
+      --rule 可重复指定，只扫描这些规则；--suggest 同时扫描
+      %LOCALAPPDATA%、%APPDATA%、%PROGRAMDATA% 下的大目录/缓存类候选，
+      给出候选规则草稿和覆盖情况，供 AI 判断是否新增规则。
+  diskclean-cli clean --all --yes [--json] [--no-auto-close] [--no-elevate]
   diskclean-cli clean --rule ID[,ID...] --yes [--json] [--no-auto-close] [--no-elevate]
-      执行清理；需要管理员规则时自动触发 UAC。删除被占用文件会跳过。
-  diskclean-cli suggest [--min-mb N] [--path DIR] [--json]
+      执行清理（会永久删除，且必须带 --yes）；--all 只包含 enabled 规则。
+      需要管理员规则时自动触发 UAC；被占用文件自动跳过。
+  diskclean-cli suggest [--min-mb N] [--path DIR]... [--json]
       只做候选发现；--path 可反复指定以深入某个目录。
   diskclean-cli rules list [--json]
   diskclean-cli rules path
   diskclean-cli rules validate [--json]
-  diskclean-cli rules add --file RULE.json|- | --rule-json 'RULE_JSON' [--replace]
-  diskclean-cli rules remove ID
-  diskclean-cli rules reset --force
-      规则文件默认在程序目录 rules.toml，可用 DISKCLEAN_RULES 覆盖。
+  diskclean-cli rules add --file RULE.json|- | --rule-json 'RULE_JSON' [--replace] [--json]
+  diskclean-cli rules remove ID [--json]
+  diskclean-cli rules reset --force [--json]
+      规则文件默认在程序目录 rules.toml，可用 DISKCLEAN_RULES 覆盖；
+      日志目录默认在程序目录 logs\\，可用 DISKCLEAN_LOG_DIR 覆盖。
+      文档: docs/CLI.md、docs/AI.md、docs/RULES.md、docs/SAFETY.md
 
 推荐 AI 工作流:
   1) diskclean-cli scan --suggest --min-mb 50 --json
@@ -459,7 +463,7 @@ fn format_suggest_text(rep: &SuggestReport) -> String {
 
 fn cmd_rules(args: &[String]) -> i32 {
     if args.is_empty() || matches!(args[0].as_str(), "help" | "--help" | "-h") {
-        println!("rules list [--json] | rules path | rules validate [--json] | rules add --file FILE | --json JSON [--replace] | rules remove ID | rules reset --force");
+        println!("rules list [--json] | rules path | rules validate [--json] | rules add --file FILE|- | --rule-json JSON [--replace] [--json] | rules remove ID [--json] | rules reset --force [--json]");
         return 0;
     }
     let json = has_flag(&args[1..], "--json");

@@ -1,12 +1,14 @@
-# DiskClean rules — editable by hand or by an AI through `diskclean-cli rules add`.
-# Paths support %ENV% variables and single-segment wildcards * and ?.
-# mode: dir = delete matched entry; contents = delete inside a directory;
-#       files = delete matched files.
-# requires_admin: rule needs elevation. processes: apps that must be closed
-# (process names without .exe, lowercase). auto_close_background = end
-# background-only processes automatically; visible windows are never closed.
-# min_age_days: 0 = no age limit; staging leftovers use 1 to avoid killing
-# live installs.
+# DiskClean rules — editable by hand or through `diskclean-cli rules add`.
+# Full schema, matching rules and safety notes: docs/RULES.md, docs/SAFETY.md.
+# paths: %ENV% variables are expanded; * and ? match one path segment (case-insensitive).
+# mode: dir = delete the matched entry; contents = delete inside a directory;
+#       files = delete matched files (e.g. *.xlog).
+# requires_admin: rule needs an elevated process.
+# processes: lowercase process names without .exe; running apps block the rule.
+# auto_close_background: end background-only processes before cleaning;
+#                        visible windows are never closed (rule is skipped).
+# min_age_days: only touch targets whose newest mtime is at least N days old (0 = off).
+# enabled: default check state in the GUI; `clean --all` includes it.
 version = 1
 
 [[rules]]

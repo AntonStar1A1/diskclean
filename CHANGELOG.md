@@ -1,0 +1,31 @@
+# Changelog
+
+本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的风格，版本号使用语义化版本（`MAJOR.MINOR.PATCH`）。
+
+## [Unreleased]
+
+### 文档
+
+- 重写 `README.md`，补充快速开始、默认规则表、图形界面、CLI/AI 速查、文档索引和限制说明。
+- 新增 `AGENTS.md`（AI/Agent 仓库指南）。
+- 新增 `docs/CLI.md`、`docs/AI.md`、`docs/RULES.md`、`docs/SAFETY.md`、`docs/ARCHITECTURE.md`、`CONTRIBUTING.md`。
+- 完善 `src/cli.rs` 帮助文本与 `rules.toml` 注释头，使命令行帮助与文档保持一致。
+
+## [0.1.0] - 2026-12-26
+
+### Added
+
+- Rust + egui 图形界面：10 条内置清理规则、自动扫描、规则勾选/全选、一键清理、清理后自动重扫。
+- 命令行 / AI 接口 `diskclean-cli.exe`：`scan`、`suggest`、`clean`、`rules list/path/validate/add/remove/reset`，支持 `--json`。
+- 候选目录发现（`scan --suggest` / `suggest`）：返回候选路径、大小、覆盖情况、保护标记和规则草稿。
+- 规则文件 `rules.toml`：`%ENV%` 环境变量、单级通配符、`dir`/`contents`/`files` 模式、进程检查、年龄限制、管理员标记。
+- 安全机制：保护路径白名单、reparse point 不跟随、占用文件跳过、可见窗口进程不关闭、UAC 提权。
+- 清理日志 `logs/clean-YYYYMMDD-HHMMSS.json`。
+- 4 个单元测试（通配符、环境变量/模式、路径保护、字节格式化）。
+
+### 默认规则
+
+`npm-cache`、`electron-updater`、`install-staging`、`edge-cache`、`firefox-cache`、`playwright`、`temp`、`wechat-logs`、`wps-addons`、`programdata`。
+
+[Unreleased]: https://github.com/AntonStar1A1/diskclean/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/AntonStar1A1/diskclean/releases/tag/v0.1.0
