@@ -12,6 +12,21 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+#[derive(Debug, Clone)]
+pub enum CleanProgressEvent {
+    Started { total: usize },
+    RuleStarted {
+        completed: usize,
+        total: usize,
+        rule_name: String,
+    },
+    RuleFinished {
+        completed: usize,
+        total: usize,
+        rule_name: String,
+    },
+}
+
 pub fn log_dir() -> PathBuf {
     if let Ok(dir) = std::env::var("DISKCLEAN_LOG_DIR") {
         if !dir.trim().is_empty() {
@@ -49,6 +64,29 @@ pub fn clean_rules(
     write_log: bool,
     rules_path: &Path,
 ) -> CleanReport {
+    clean_rules_with_progress(
+        rules,
+        selected_ids,
+        admin,
+        auto_close,
+        write_log,
+        rules_path,
+        |_| {},
+    )
+}
+
+pub fn clean_rules_with_progress<F>(
+    rules: &[Rule],
+    selected_ids: &[String],
+    admin: bool,
+    auto_close: bool,
+    write_log: bool,
+    rules_path: &Path,
+    mut on_progress: F,
+) -> CleanReport
+where
+    F: FnMut(CleanProgressEvent),
+{
     let started = Instant::now();
     let started_at = now_rfc3339();
     let before = disk_info();
@@ -69,9 +107,24 @@ pub fn clean_rules(
     let mut total_deleted = 0u64;
     let mut total_skipped = 0u64;
 
-    for rule in &selected_rules {
+    let rule_total = selected_rules.len();
+    on_progress(CleanProgressEvent::Started {
+        total: rule_total,
+    });
+
+    for (index, rule) in selected_rules.iter().enumerate() {
+        on_progress(CleanProgressEvent::RuleStarted {
+            completed: index,
+            total: rule_total,
+            rule_name: rule.name.clone(),
+        });
         if !admin && rule.requires_admin {
             results.push(skipped(rule, "skipped_needs_admin", "需要管理员权限"));
+            on_progress(CleanProgressEvent::RuleFinished {
+                completed: index + 1,
+                total: rule_total,
+                rule_name: rule.name.clone(),
+            });
             continue;
         }
 
@@ -96,6 +149,11 @@ pub fn clean_rules(
                     "skipped_needs_close",
                     &format!("规则引用了关键系统进程，已跳过: {}", critical.join(", ")),
                 ));
+                on_progress(CleanProgressEvent::RuleFinished {
+                    completed: index + 1,
+                    total: rule_total,
+                    rule_name: rule.name.clone(),
+                });
                 continue;
             }
             let visible = running.iter().any(|p| p.has_window);
@@ -116,6 +174,11 @@ pub fn clean_rules(
                         format!("请先关闭 {}", names.join(", "))
                     },
                 ));
+                on_progress(CleanProgressEvent::RuleFinished {
+                    completed: index + 1,
+                    total: rule_total,
+                    rule_name: rule.name.clone(),
+                });
                 continue;
             }
             let pids: Vec<u32> = running.iter().map(|p| p.pid).collect();
@@ -135,6 +198,11 @@ pub fn clean_rules(
                     "skipped_needs_close",
                     &format!("无法结束后台进程: {}", names.join(", ")),
                 ));
+                on_progress(CleanProgressEvent::RuleFinished {
+                    completed: index + 1,
+                    total: rule_total,
+                    rule_name: rule.name.clone(),
+                });
                 continue;
             }
         }
@@ -199,6 +267,11 @@ pub fn clean_rules(
             errors_truncated: del.errors_truncated,
             message,
             errors: del.errors,
+        });
+        on_progress(CleanProgressEvent::RuleFinished {
+            completed: index + 1,
+            total: rule_total,
+            rule_name: rule.name.clone(),
         });
     }
 

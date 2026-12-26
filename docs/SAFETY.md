@@ -37,15 +37,21 @@ DiskClean 是规则驱动的永久删除工具。本文记录当前实现实际�
 | 受保护根 | 允许删除的例外（`allow` 模式） |
 | --- | --- |
 | `%LOCALAPPDATA%\Programs` | `%LOCALAPPDATA%\Programs\.@*-aidesktop.ready-*` |
-| `C:\Users` | `%USERPROFILE%\AppData`、`%USERPROFILE%\.npm` |
-| `%USERPROFILE%` | `%USERPROFILE%\AppData`、`%USERPROFILE%\.npm` |
+| `C:\Users` | `%USERPROFILE%\AppData`、`%USERPROFILE%\.npm`、`%USERPROFILE%\.cargo\registry\cache`、`%USERPROFILE%\.cargo\registry\src` |
+| `%USERPROFILE%` | `%USERPROFILE%\AppData`、`%USERPROFILE%\.npm`、`%USERPROFILE%\.cargo\registry\cache`、`%USERPROFILE%\.cargo\registry\src` |
 | `%APPDATA%\npm` | `%APPDATA%\npm\node_modules\@anthropic-ai\.claude-code-*` |
-| `%APPDATA%\Tencent` | `%APPDATA%\Tencent\xwechat\log\*.xlog` |
+| `%APPDATA%\Tencent` | `%APPDATA%\Tencent\xwechat\log\*.xlog`、`%APPDATA%\Tencent\xwechat\radium\web\profiles\*\Cache` 等 7 个 WebView 缓存目录 |
 | `%APPDATA%\kingsoft` | `%APPDATA%\kingsoft\wps\addons\pool`、`%APPDATA%\kingsoft\wps\addons\data` |
 | `%APPDATA%\Microsoft` | 无 |
 | `%APPDATA%\Mozilla` | 无 |
-| `%APPDATA%\Code` | 无 |
-| `%LOCALAPPDATA%\Google` | 无 |
+| `%APPDATA%\Code` | `Cache`、`Code Cache`、`GPUCache`、`CachedData`、`CachedExtensionVSIXs`、`Dawn*Cache`、`Service Worker\CacheStorage`、`Service Worker\ScriptCache` |
+| `%APPDATA%\discord` | `Cache`、`Code Cache`、`GPUCache`、`Service Worker\CacheStorage`、`Service Worker\ScriptCache`、`Partitions\*\Cache`、`Partitions\*\Code Cache`、`Partitions\*\GPUCache` |
+| `%APPDATA%\Slack` | `Cache`、`Code Cache`、`GPUCache`、`Service Worker\CacheStorage`、`Service Worker\ScriptCache`、`Partitions\*\Cache`、`Partitions\*\Code Cache`、`Partitions\*\GPUCache` |
+| `%LOCALAPPDATA%\Google` | `%LOCALAPPDATA%\Google\Chrome\User Data\*\Cache`、`...\Code Cache`、`...\GPUCache`、`...\Service Worker\CacheStorage`、`...\Service Worker\ScriptCache`、`...\GrShaderCache`、`...\ShaderCache` |
+| `%LOCALAPPDATA%\BraveSoftware` | `...\Brave-Browser\User Data\*\Cache`、`...\Code Cache`、`...\GPUCache`、`...\Service Worker\CacheStorage`、`...\Service Worker\ScriptCache`、`...\GrShaderCache`、`...\ShaderCache` |
+| `%LOCALAPPDATA%\Vivaldi` | `...\User Data\*\Cache`、`...\Code Cache`、`...\GPUCache`、`...\Service Worker\CacheStorage`、`...\Service Worker\ScriptCache`、`...\GrShaderCache`、`...\ShaderCache` |
+| `%LOCALAPPDATA%\Opera Software` | `...\Opera *\Cache`、`...\Code Cache`、`...\GPUCache`、`...\Service Worker\CacheStorage`、`...\Service Worker\ScriptCache`、`...\GrShaderCache`、`...\ShaderCache` |
+| `%LOCALAPPDATA%\JetBrains` | `...\*\caches`、`...\index`、`...\jcef_cache`、`...\log`、`...\full-line` |
 | `%LOCALAPPDATA%\Chromium` | 无 |
 | `%LOCALAPPDATA%\Packages` | 无 |
 | `%LOCALAPPDATA%\Microsoft\Windows` | 无 |
@@ -56,7 +62,7 @@ DiskClean 是规则驱动的永久删除工具。本文记录当前实现实际�
 | `C:\ProgramData\Microsoft` | 无 |
 | `C:\ProgramData\Package Cache` | 无 |
 | `C:\ProgramData\MySQL` | 无 |
-| `C:\Windows` | `C:\Windows\Temp` |
+| `C:\Windows` | `C:\Windows\Temp`、`%SystemRoot%\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache` |
 | `C:\Program Files` | 无 |
 | `C:\Program Files (x86)` | 无 |
 | `%LOCALAPPDATA%\Microsoft\Edge\User Data` | `Default\Service Worker\CacheStorage`、`Default\Service Worker\ScriptCache`、`Default\Code Cache`、`Default\Cache` |
@@ -73,11 +79,11 @@ DiskClean 是规则驱动的永久删除工具。本文记录当前实现实际�
 | `%USERPROFILE%\.codex` | 无 |
 | `%USERPROFILE%\.workbuddy` | 无 |
 | `%USERPROFILE%\.rustup` | 无 |
-| `%USERPROFILE%\.cargo` | 无 |
+| `%USERPROFILE%\.cargo` | `%USERPROFILE%\.cargo\registry\cache`、`%USERPROFILE%\.cargo\registry\src` |
 | `%USERPROFILE%\.m2` | 无 |
 | `%USERPROFILE%\.gradle` | 无 |
 
-说明：`C:\Users` 只允许当前用户的 `AppData` 与 `.npm`；其他用户目录、`Projects`、Chrome/Chromium 配置、`Packages` 等默认受保护。`allow` 模式也覆盖其子路径；默认 `temp` 规则用 `contents` 保留 `C:\Windows\Temp` 目录本身。
+说明：`C:\Users` 只允许当前用户的 `AppData`、`.npm` 与 `.cargo` 的两个 registry 缓存目录；其他用户目录、`Projects`、聊天记录、IDE `LocalHistory`、浏览器登录数据等默认受保护。`allow` 模式也覆盖其子路径；默认 `temp` 规则用 `contents` 保留 `C:\Windows\Temp` 目录本身。
 
 ## 符号链接 / 联接点
 
@@ -97,7 +103,9 @@ DiskClean 是规则驱动的永久删除工具。本文记录当前实现实际�
 
 ## 管理员（UAC）
 
-- GUI 启动时不再自动请求管理员权限：先以当前权限扫描和展示规则；只有用户确认清理包含 `requires_admin` 的规则、或点击“确认后提权”时才通过 UAC 启动隐藏的 `--elevated-clean` 子进程，等待结果并校验 nonce；UAC 取消则只在状态栏提示，不删除任何文件。普通 UAC 拒绝时无需重启程序。
+- GUI 启动时不再自动请求管理员权限：先以当前权限扫描和展示规则；只有用户确认清理包含 `requires_admin` 的规则、或点击“确认后提权”时才通过 UAC 启动隐藏的 `--elevated-clean` 子进程，等待结果并校验 nonce；UAC 取消会显示清理失败，不删除任何文件。普通 UAC 拒绝时无需重启程序。
+- GUI 提权请求使用单独的临时子目录和带 nonce 的固定文件名（`request-<nonce>.json` / `result-<nonce>.json` / `progress-<nonce>.json`）。helper 只接受位于请求目录内、文件名与 nonce 匹配的进度/结果路径；请求中的路径视为不可信输入，校验失败时拒绝写入且不执行清理。
+- GUI 提权等待区分阶段：尚未检测到管理员清理启动时等待 UAC（900 秒）；清理已启动后结果等待最长 6 小时，并尽量通过进程名检测管理员子进程是否仍在运行。超时提示会区分“清理尚未开始”和“清理已启动但结果未返回/执行状态未确认”，后者提醒先检查日志、不要立即重试。
 - CLI 在选中规则 `requires_admin=true` 且当前不是管理员、且没有 `--no-elevate` 时，写临时请求/结果文件（含 nonce），通过 UAC 启动隐藏的 `__elevated-clean` 子命令；父进程等待结果（最长 900 秒），校验 nonce 和 `ok`，失败返回退出码 6/7。
 - 提权后的进程仍受保护清单约束；规则本身不因提权而绕过保护。
 
@@ -123,7 +131,7 @@ DiskClean 是规则驱动的永久删除工具。本文记录当前实现实际�
 
 ## 测试与审查
 
-当前单元测试（`cargo test --lib`，7 个）覆盖：通配符、环境变量/模式、路径别名（`..`/尾点/设备路径/UNC/相对路径）、用户目录与浏览器配置保护、Files 模式目录陷阱、字节格式化。
+当前单元测试（`cargo test --lib`，9 个）覆盖：通配符、环境变量/模式、路径别名（`..`/尾点/设备路径/UNC/相对路径）、用户目录与浏览器/IDE/聊天软件配置保护、新缓存 allowlist、默认规则校验、Files 模式目录陷阱、字节格式化。
 
 修改保护清单或删除逻辑时，必须同步更新本文件、`docs/RULES.md` 和相关测试，并在临时目录做沙盒验证；不要对真实个人目录测试删除。CI 见 `.github/workflows/ci.yml`。
 

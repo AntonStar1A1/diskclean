@@ -26,7 +26,7 @@
 
 两个二进制共享 `src/lib.rs` 中的实现：
 
-- **`diskclean.exe`**（`src/main.rs`）：eframe/egui 任务页；启动不自动请求管理员权限（延后到确认清理管理员规则时，通过 `--elevated-clean` 子进程 + nonce 提权）；单实例互斥；按用途分组、每项单行显示名称/预计释放量/状态/影响说明，低风险项默认显示，其余收进“更多项目”；主按钮显示“清理已选项目 · 预计释放 X”；确认窗口分类列出可执行项/跳过项/可能结束的进程；清理完成后顶部绿色结果条显示释放量、各规则结果、剩余量和日志路径；扫描超过 5 分钟过期且不能直接清理。
+- **`diskclean.exe`**（`src/main.rs`）：eframe/egui 任务页；统一视觉 token（浅灰背景、白色内容面板、蓝绿色主操作色、状态色/字号/间距）；内容最大宽度 1320 px 居中，宽窗口“规则列表 + 右侧清理摘要”，窄窗口上下堆叠；启动不自动请求管理员权限（延后到确认清理管理员规则时，通过 `--elevated-clean` 子进程 + nonce 提权）；单实例互斥；规则按用途分组，行布局自适应，名称/说明自然换行、大小右对齐、状态独立显示；零字节规则显示灰色“当前无可清理内容”；低风险项默认显示，其余收进“更多项目”；主按钮显示“清理已选项目 · 预计释放 X”；确认窗口分类列出可执行项/跳过项/可能结束的进程；清理完成后顶部绿色结果摘要显示逻辑释放量、删除/跳过数量、各规则结果、剩余可回收量、系统实测磁盘可用空间变化和日志入口；扫描超过 5 分钟过期且不能直接清理。
 - **`diskclean-cli.exe`**（`src/cli.rs`）：脚本/AI 入口；schema v2 JSON 信封、统一错误对象/退出码、计划令牌、UAC 提权 nonce、规则备份/导入导出。
 
 ## 模块职责
@@ -34,7 +34,7 @@
 | 文件 | 职责 |
 | --- | --- |
 | `src/model.rs` | 数据结构（`Rule`、`RuleFile`、`ScanReport`、`CleanReport`、`SuggestReport`、`PlanInfo`、`ErrorInfo`）、`SCHEMA_VERSION = 2`、RFC3339 时间、请求 ID、FNV 哈希、`format_bytes` |
-| `src/rules.rs` | 默认 10 条规则（默认只启用 4 条低风险规则 + 风险/重建/验证元数据）、`rules_path`/`load_rules`/`load_rules_existing`/`save_rules`（自动备份）、校验（路径安全 + 保护 + 关键进程）、`upsert_rule`、注释头 |
+| `src/rules.rs` | 默认 24 条规则（默认只启用 4 条低风险规则 + 风险/重建/验证元数据）、`rules_path`/`load_rules`/`load_rules_existing`/`save_rules`（自动备份）、校验（路径安全 + 保护 + 关键进程）、`upsert_rule`、注释头 |
 | `src/fsutil.rs` | env/`%VAR%`、单级通配符、路径规范化校验（拒绝 UNC/设备/相对/`.`/`..`/尾点）、保护清单与 `GetFullPathNameW`/`GetLongPathNameW` 规范化、体积统计、删除、reparse 处理、错误截断/受保护计数 |
 | `src/scan.rs` | 并行扫描（rayon）、单规则/单目标状态、进程状态（关键进程）、`overlaps_with`、`ScanReport`（信封、`ok`/`has_errors`） |
 | `src/clean.rs` | 清理流程（每规则重新快照进程、显式自动关闭、保护/类型检查、按 mode 删除）、清理后 rescan、`CleanReport`、日志（保留 20 份）、计划创建/加载/校验 |
@@ -104,7 +104,7 @@
 
 - 依赖：Rust edition 2024；`eframe 0.38.1`、`windows-sys 0.101.0`、`rayon 1.12`、`serde`/`serde_json`、`toml 1.2.3`、`chrono 0.4`。
 - 构建：`cargo build --release --bins -j 2`（或 `build.ps1` 复制两个 exe 到项目根）。本机并发过高时 cargo 偶发编译错误，建议 `-j 2`。
-- 测试：`cargo test --lib`（7 个单元测试）；CLI 冒烟：`scan --json`、`version --json`、`rules validate --json`。
+- 测试：`cargo test --lib`（9 个单元测试）；CLI 冒烟：`scan --json`、`version --json`、`rules validate --json`。
 - 发布：`git tag vX.Y.Z`，推送后在 GitHub Releases 上传顶层目录 zip、两个 exe 和 `SHA256SUMS`；发布说明写明变更/校验值。当前版本 `v0.2.1`。
 
 ## 常用扩展点

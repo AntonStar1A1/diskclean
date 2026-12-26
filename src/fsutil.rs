@@ -374,11 +374,21 @@ fn protect_specs() -> Vec<ProtectSpec> {
         },
         ProtectSpec {
             root: "C:\\Users",
-            allow: &["%USERPROFILE%\\AppData", "%USERPROFILE%\\.npm"],
+            allow: &[
+                "%USERPROFILE%\\AppData",
+                "%USERPROFILE%\\.npm",
+                "%USERPROFILE%\\.cargo\\registry\\cache",
+                "%USERPROFILE%\\.cargo\\registry\\src",
+            ],
         },
         ProtectSpec {
             root: "%USERPROFILE%",
-            allow: &["%USERPROFILE%\\AppData", "%USERPROFILE%\\.npm"],
+            allow: &[
+                "%USERPROFILE%\\AppData",
+                "%USERPROFILE%\\.npm",
+                "%USERPROFILE%\\.cargo\\registry\\cache",
+                "%USERPROFILE%\\.cargo\\registry\\src",
+            ],
         },
         ProtectSpec {
             root: "%APPDATA%\\npm",
@@ -386,7 +396,16 @@ fn protect_specs() -> Vec<ProtectSpec> {
         },
         ProtectSpec {
             root: "%APPDATA%\\Tencent",
-            allow: &["%APPDATA%\\Tencent\\xwechat\\log\\*.xlog"],
+            allow: &[
+                "%APPDATA%\\Tencent\\xwechat\\log\\*.xlog",
+                "%APPDATA%\\Tencent\\xwechat\\radium\\web\\profiles\\*\\Cache",
+                "%APPDATA%\\Tencent\\xwechat\\radium\\web\\profiles\\*\\Code Cache",
+                "%APPDATA%\\Tencent\\xwechat\\radium\\web\\profiles\\*\\GPUCache",
+                "%APPDATA%\\Tencent\\xwechat\\radium\\web\\profiles\\*\\DawnGraphiteCache",
+                "%APPDATA%\\Tencent\\xwechat\\radium\\web\\profiles\\*\\DawnWebGPUCache",
+                "%APPDATA%\\Tencent\\xwechat\\radium\\web\\profiles\\*\\Service Worker\\CacheStorage",
+                "%APPDATA%\\Tencent\\xwechat\\radium\\web\\profiles\\*\\Service Worker\\ScriptCache",
+            ],
         },
         ProtectSpec {
             root: "%APPDATA%\\kingsoft",
@@ -405,11 +424,56 @@ fn protect_specs() -> Vec<ProtectSpec> {
         },
         ProtectSpec {
             root: "%APPDATA%\\Code",
-            allow: &[],
+            allow: &[
+                "%APPDATA%\\Code\\Cache",
+                "%APPDATA%\\Code\\Code Cache",
+                "%APPDATA%\\Code\\GPUCache",
+                "%APPDATA%\\Code\\CachedData",
+                "%APPDATA%\\Code\\CachedExtensionVSIXs",
+                "%APPDATA%\\Code\\DawnCache",
+                "%APPDATA%\\Code\\DawnGraphiteCache",
+                "%APPDATA%\\Code\\DawnWebGPUCache",
+                "%APPDATA%\\Code\\Service Worker\\CacheStorage",
+                "%APPDATA%\\Code\\Service Worker\\ScriptCache",
+            ],
+        },
+        ProtectSpec {
+            root: "%APPDATA%\\discord",
+            allow: &[
+                "%APPDATA%\\discord\\Cache",
+                "%APPDATA%\\discord\\Code Cache",
+                "%APPDATA%\\discord\\GPUCache",
+                "%APPDATA%\\discord\\Service Worker\\CacheStorage",
+                "%APPDATA%\\discord\\Service Worker\\ScriptCache",
+                "%APPDATA%\\discord\\Partitions\\*\\Cache",
+                "%APPDATA%\\discord\\Partitions\\*\\Code Cache",
+                "%APPDATA%\\discord\\Partitions\\*\\GPUCache",
+            ],
+        },
+        ProtectSpec {
+            root: "%APPDATA%\\Slack",
+            allow: &[
+                "%APPDATA%\\Slack\\Cache",
+                "%APPDATA%\\Slack\\Code Cache",
+                "%APPDATA%\\Slack\\GPUCache",
+                "%APPDATA%\\Slack\\Service Worker\\CacheStorage",
+                "%APPDATA%\\Slack\\Service Worker\\ScriptCache",
+                "%APPDATA%\\Slack\\Partitions\\*\\Cache",
+                "%APPDATA%\\Slack\\Partitions\\*\\Code Cache",
+                "%APPDATA%\\Slack\\Partitions\\*\\GPUCache",
+            ],
         },
         ProtectSpec {
             root: "%LOCALAPPDATA%\\Google",
-            allow: &[],
+            allow: &[
+                "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Cache",
+                "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Code Cache",
+                "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\GPUCache",
+                "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Service Worker\\CacheStorage",
+                "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Service Worker\\ScriptCache",
+                "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\GrShaderCache",
+                "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\ShaderCache",
+            ],
         },
         ProtectSpec {
             root: "%LOCALAPPDATA%\\Chromium",
@@ -418,6 +482,52 @@ fn protect_specs() -> Vec<ProtectSpec> {
         ProtectSpec {
             root: "%LOCALAPPDATA%\\Packages",
             allow: &[],
+        },
+        ProtectSpec {
+            root: "%LOCALAPPDATA%\\BraveSoftware",
+            allow: &[
+                "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Cache",
+                "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Code Cache",
+                "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\GPUCache",
+                "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Service Worker\\CacheStorage",
+                "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Service Worker\\ScriptCache",
+                "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\GrShaderCache",
+                "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\ShaderCache",
+            ],
+        },
+        ProtectSpec {
+            root: "%LOCALAPPDATA%\\Vivaldi",
+            allow: &[
+                "%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\Cache",
+                "%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\Code Cache",
+                "%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\GPUCache",
+                "%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\Service Worker\\CacheStorage",
+                "%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\Service Worker\\ScriptCache",
+                "%LOCALAPPDATA%\\Vivaldi\\User Data\\GrShaderCache",
+                "%LOCALAPPDATA%\\Vivaldi\\User Data\\ShaderCache",
+            ],
+        },
+        ProtectSpec {
+            root: "%LOCALAPPDATA%\\Opera Software",
+            allow: &[
+                "%LOCALAPPDATA%\\Opera Software\\Opera *\\Cache",
+                "%LOCALAPPDATA%\\Opera Software\\Opera *\\Code Cache",
+                "%LOCALAPPDATA%\\Opera Software\\Opera *\\GPUCache",
+                "%LOCALAPPDATA%\\Opera Software\\Opera *\\Service Worker\\CacheStorage",
+                "%LOCALAPPDATA%\\Opera Software\\Opera *\\Service Worker\\ScriptCache",
+                "%LOCALAPPDATA%\\Opera Software\\Opera *\\GrShaderCache",
+                "%LOCALAPPDATA%\\Opera Software\\Opera *\\ShaderCache",
+            ],
+        },
+        ProtectSpec {
+            root: "%LOCALAPPDATA%\\JetBrains",
+            allow: &[
+                "%LOCALAPPDATA%\\JetBrains\\*\\caches",
+                "%LOCALAPPDATA%\\JetBrains\\*\\index",
+                "%LOCALAPPDATA%\\JetBrains\\*\\jcef_cache",
+                "%LOCALAPPDATA%\\JetBrains\\*\\log",
+                "%LOCALAPPDATA%\\JetBrains\\*\\full-line",
+            ],
         },
         ProtectSpec {
             root: "%LOCALAPPDATA%\\Microsoft\\Windows",
@@ -453,7 +563,10 @@ fn protect_specs() -> Vec<ProtectSpec> {
         },
         ProtectSpec {
             root: "C:\\Windows",
-            allow: &["C:\\Windows\\Temp"],
+            allow: &[
+                "C:\\Windows\\Temp",
+                "%SystemRoot%\\ServiceProfiles\\NetworkService\\AppData\\Local\\Microsoft\\Windows\\DeliveryOptimization\\Cache",
+            ],
         },
         ProtectSpec {
             root: "C:\\Program Files",
@@ -526,7 +639,10 @@ fn protect_specs() -> Vec<ProtectSpec> {
         },
         ProtectSpec {
             root: "%USERPROFILE%\\.cargo",
-            allow: &[],
+            allow: &[
+                "%USERPROFILE%\\.cargo\\registry\\cache",
+                "%USERPROFILE%\\.cargo\\registry\\src",
+            ],
         },
         ProtectSpec {
             root: "%USERPROFILE%\\.m2",
@@ -838,6 +954,81 @@ mod tests {
         assert!(is_protected(&p).is_none());
         let q = PathBuf::from(&appdata).join("npm").join("node_modules").join("claude-code");
         assert!(is_protected(&q).is_some());
+    }
+
+    #[test]
+    fn protection_new_cache_allowlists() {
+        let local = PathBuf::from(std::env::var("LOCALAPPDATA").unwrap());
+        let roaming = PathBuf::from(std::env::var("APPDATA").unwrap());
+        let user = PathBuf::from(std::env::var("USERPROFILE").unwrap());
+
+        let chrome_cache = local
+            .join("Google")
+            .join("Chrome")
+            .join("User Data")
+            .join("Default")
+            .join("Cache");
+        assert!(is_protected(&chrome_cache).is_none());
+        let chrome_login = local
+            .join("Google")
+            .join("Chrome")
+            .join("User Data")
+            .join("Default")
+            .join("Login Data");
+        assert!(is_protected(&chrome_login).is_some());
+
+        let wechat_cache = roaming
+            .join("Tencent")
+            .join("xwechat")
+            .join("radium")
+            .join("web")
+            .join("profiles")
+            .join("multitab")
+            .join("Cache");
+        assert!(is_protected(&wechat_cache).is_none());
+        assert!(
+            is_protected(&roaming.join("Tencent").join("xwechat").join("users")).is_some()
+        );
+
+        let code_cache = roaming.join("Code").join("CachedData");
+        assert!(is_protected(&code_cache).is_none());
+        assert!(
+            is_protected(&roaming.join("Code").join("User").join("settings.json")).is_some()
+        );
+
+        let jetbrains_cache = local
+            .join("JetBrains")
+            .join("IntelliJIdea2026.1")
+            .join("caches");
+        assert!(is_protected(&jetbrains_cache).is_none());
+        assert!(
+            is_protected(
+                &local
+                    .join("JetBrains")
+                    .join("IntelliJIdea2026.1")
+                    .join("LocalHistory")
+            )
+            .is_some()
+        );
+
+        let cargo_cache = user
+            .join(".cargo")
+            .join("registry")
+            .join("cache");
+        assert!(is_protected(&cargo_cache).is_none());
+        assert!(is_protected(&user.join(".cargo").join("config.toml")).is_some());
+
+        let discord_cache = roaming.join("discord").join("Cache");
+        assert!(is_protected(&discord_cache).is_none());
+        assert!(
+            is_protected(&roaming.join("discord").join("Local Storage")).is_some()
+        );
+
+        let delivery_cache = Path::new(
+            "C:\\Windows\\ServiceProfiles\\NetworkService\\AppData\\Local\\Microsoft\\Windows\\DeliveryOptimization\\Cache",
+        );
+        assert!(is_protected(delivery_cache).is_none());
+        assert!(is_protected(Path::new("C:\\Windows\\System32\\x.dll")).is_some());
     }
 
     #[test]

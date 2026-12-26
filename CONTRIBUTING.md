@@ -9,7 +9,7 @@
 - 不需要 Node / Python / .NET SDK
 
 ```powershell
-cargo test --lib                          # 当前 7 个单元测试
+cargo test --lib                          # 当前 9 个单元测试
 cargo build --release --bins -j 2         # 构建 GUI + CLI
 .\build.ps1                               # 构建并复制两个 exe 到项目根
 ```

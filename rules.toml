@@ -212,3 +212,342 @@ risk = "medium"
 rebuild_note = "G HUB 会按需重建缓存；小米电脑管家可能需要重新检查更新"
 tested_app_version = "LGHUB/Timi"
 last_verified = "2026-12-26"
+
+[[rules]]
+id = "chrome-cache"
+name = "Google Chrome 浏览器缓存"
+description = "Chrome 各 Profile 的 Cache、Code Cache、GPUCache、Service Worker 缓存和着色器缓存；不影响书签、密码、扩展和登录状态。"
+category = "browser"
+mode = "dir"
+paths = [
+    '%LOCALAPPDATA%\Google\Chrome\User Data\*\Cache',
+    '%LOCALAPPDATA%\Google\Chrome\User Data\*\Code Cache',
+    '%LOCALAPPDATA%\Google\Chrome\User Data\*\GPUCache',
+    '%LOCALAPPDATA%\Google\Chrome\User Data\*\Service Worker\CacheStorage',
+    '%LOCALAPPDATA%\Google\Chrome\User Data\*\Service Worker\ScriptCache',
+    '%LOCALAPPDATA%\Google\Chrome\User Data\GrShaderCache',
+    '%LOCALAPPDATA%\Google\Chrome\User Data\ShaderCache',
+]
+requires_admin = false
+processes = ["chrome"]
+auto_close_background = true
+min_age_days = 0
+enabled = false
+risk = "low"
+rebuild_note = "首次访问网站会重新下载缓存；不影响书签、密码、扩展和登录状态"
+tested_app_version = ""
+last_verified = ""
+
+[[rules]]
+id = "brave-cache"
+name = "Brave 浏览器缓存"
+description = "Brave 各 Profile 的 HTTP 缓存、Code Cache、GPUCache、Service Worker 缓存和着色器缓存；不影响书签、密码、扩展和登录状态。"
+category = "browser"
+mode = "dir"
+paths = [
+    '%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data\*\Cache',
+    '%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data\*\Code Cache',
+    '%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data\*\GPUCache',
+    '%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data\*\Service Worker\CacheStorage',
+    '%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data\*\Service Worker\ScriptCache',
+    '%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data\GrShaderCache',
+    '%LOCALAPPDATA%\BraveSoftware\Brave-Browser\User Data\ShaderCache',
+]
+requires_admin = false
+processes = ["brave"]
+auto_close_background = true
+min_age_days = 0
+enabled = false
+risk = "low"
+rebuild_note = "首次访问网站会重新下载缓存；不影响书签、密码、扩展和登录状态"
+tested_app_version = ""
+last_verified = ""
+
+[[rules]]
+id = "vivaldi-cache"
+name = "Vivaldi 浏览器缓存"
+description = "Vivaldi 各 Profile 的 HTTP 缓存、Code Cache、GPUCache、Service Worker 缓存和着色器缓存；不影响书签、密码、扩展和登录状态。"
+category = "browser"
+mode = "dir"
+paths = [
+    '%LOCALAPPDATA%\Vivaldi\User Data\*\Cache',
+    '%LOCALAPPDATA%\Vivaldi\User Data\*\Code Cache',
+    '%LOCALAPPDATA%\Vivaldi\User Data\*\GPUCache',
+    '%LOCALAPPDATA%\Vivaldi\User Data\*\Service Worker\CacheStorage',
+    '%LOCALAPPDATA%\Vivaldi\User Data\*\Service Worker\ScriptCache',
+    '%LOCALAPPDATA%\Vivaldi\User Data\GrShaderCache',
+    '%LOCALAPPDATA%\Vivaldi\User Data\ShaderCache',
+]
+requires_admin = false
+processes = ["vivaldi"]
+auto_close_background = true
+min_age_days = 0
+enabled = false
+risk = "low"
+rebuild_note = "首次访问网站会重新下载缓存；不影响书签、密码、扩展和登录状态"
+tested_app_version = ""
+last_verified = ""
+
+[[rules]]
+id = "opera-cache"
+name = "Opera 浏览器缓存"
+description = "Opera Stable / GX 的 HTTP 缓存、Code Cache、GPUCache、Service Worker 缓存和着色器缓存；不影响书签、密码、扩展和登录状态。"
+category = "browser"
+mode = "dir"
+paths = [
+    '%LOCALAPPDATA%\Opera Software\Opera *\Cache',
+    '%LOCALAPPDATA%\Opera Software\Opera *\Code Cache',
+    '%LOCALAPPDATA%\Opera Software\Opera *\GPUCache',
+    '%LOCALAPPDATA%\Opera Software\Opera *\Service Worker\CacheStorage',
+    '%LOCALAPPDATA%\Opera Software\Opera *\Service Worker\ScriptCache',
+    '%LOCALAPPDATA%\Opera Software\Opera *\GrShaderCache',
+    '%LOCALAPPDATA%\Opera Software\Opera *\ShaderCache',
+]
+requires_admin = false
+processes = ["opera"]
+auto_close_background = true
+min_age_days = 0
+enabled = false
+risk = "low"
+rebuild_note = "首次访问网站会重新下载缓存；不影响书签、密码、扩展和登录状态"
+tested_app_version = ""
+last_verified = ""
+
+[[rules]]
+id = "discord-cache"
+name = "Discord 缓存"
+description = "Discord 的 Cache、Code Cache、GPUCache 和分区缓存；不影响聊天记录、账号或设置。"
+category = "app-cache"
+mode = "dir"
+paths = [
+    '%APPDATA%\discord\Cache',
+    '%APPDATA%\discord\Code Cache',
+    '%APPDATA%\discord\GPUCache',
+    '%APPDATA%\discord\Service Worker\CacheStorage',
+    '%APPDATA%\discord\Service Worker\ScriptCache',
+    '%APPDATA%\discord\Partitions\*\Cache',
+    '%APPDATA%\discord\Partitions\*\Code Cache',
+    '%APPDATA%\discord\Partitions\*\GPUCache',
+]
+requires_admin = false
+processes = ["discord"]
+auto_close_background = true
+min_age_days = 0
+enabled = false
+risk = "low"
+rebuild_note = "下次启动会重新下载界面资源；不影响聊天记录、账号或设置"
+tested_app_version = ""
+last_verified = ""
+
+[[rules]]
+id = "slack-cache"
+name = "Slack 缓存"
+description = "Slack 的 Cache、Code Cache、GPUCache、Service Worker 和分区缓存；不影响消息记录、账号或设置。"
+category = "app-cache"
+mode = "dir"
+paths = [
+    '%APPDATA%\Slack\Cache',
+    '%APPDATA%\Slack\Code Cache',
+    '%APPDATA%\Slack\GPUCache',
+    '%APPDATA%\Slack\Service Worker\CacheStorage',
+    '%APPDATA%\Slack\Service Worker\ScriptCache',
+    '%APPDATA%\Slack\Partitions\*\Cache',
+    '%APPDATA%\Slack\Partitions\*\Code Cache',
+    '%APPDATA%\Slack\Partitions\*\GPUCache',
+]
+requires_admin = false
+processes = ["slack"]
+auto_close_background = true
+min_age_days = 0
+enabled = false
+risk = "low"
+rebuild_note = "下次启动会重新下载界面资源；不影响消息记录、账号或设置"
+tested_app_version = ""
+last_verified = ""
+
+[[rules]]
+id = "wechat-web-cache"
+name = "微信内置浏览器缓存"
+description = "微信 4.x 内置 WebView（聊天内网页、小程序页面）的 Cache、Code Cache、GPUCache 和 Service Worker 缓存；不删除聊天记录、图片、文件或账号数据。"
+category = "app-cache"
+mode = "dir"
+paths = [
+    '%APPDATA%\Tencent\xwechat\radium\web\profiles\*\Cache',
+    '%APPDATA%\Tencent\xwechat\radium\web\profiles\*\Code Cache',
+    '%APPDATA%\Tencent\xwechat\radium\web\profiles\*\GPUCache',
+    '%APPDATA%\Tencent\xwechat\radium\web\profiles\*\DawnGraphiteCache',
+    '%APPDATA%\Tencent\xwechat\radium\web\profiles\*\DawnWebGPUCache',
+    '%APPDATA%\Tencent\xwechat\radium\web\profiles\*\Service Worker\CacheStorage',
+    '%APPDATA%\Tencent\xwechat\radium\web\profiles\*\Service Worker\ScriptCache',
+]
+requires_admin = false
+processes = [
+    "weixin",
+    "wechat",
+]
+auto_close_background = false
+min_age_days = 0
+enabled = false
+risk = "low"
+rebuild_note = "首次打开小程序或网页会重新加载缓存；聊天记录、图片、文件和账号数据不受影响"
+tested_app_version = "WeChat 4.x"
+last_verified = "2026-12-26"
+
+[[rules]]
+id = "vscode-cache"
+name = "VS Code 缓存"
+description = "VS Code 的 Cache、Code Cache、GPUCache、CachedData、已下载扩展 VSIX 缓存和 Service Worker 缓存；已安装扩展和用户设置不受影响。"
+category = "dev-tool"
+mode = "dir"
+paths = [
+    '%APPDATA%\Code\Cache',
+    '%APPDATA%\Code\Code Cache',
+    '%APPDATA%\Code\GPUCache',
+    '%APPDATA%\Code\CachedData',
+    '%APPDATA%\Code\CachedExtensionVSIXs',
+    '%APPDATA%\Code\DawnCache',
+    '%APPDATA%\Code\DawnGraphiteCache',
+    '%APPDATA%\Code\DawnWebGPUCache',
+    '%APPDATA%\Code\Service Worker\CacheStorage',
+    '%APPDATA%\Code\Service Worker\ScriptCache',
+]
+requires_admin = false
+processes = ["code"]
+auto_close_background = false
+min_age_days = 0
+enabled = false
+risk = "low"
+rebuild_note = "VS Code 会重新生成缓存；已安装扩展和用户设置不受影响"
+tested_app_version = "VS Code"
+last_verified = "2026-12-26"
+
+[[rules]]
+id = "jetbrains-cache"
+name = "JetBrains IDE 缓存"
+description = "IntelliJ IDEA、PyCharm、WebStorm 等 JetBrains IDE 的 caches、index、jcef_cache、log 和 full-line 缓存；不删除 LocalHistory、项目文件、插件和 IDE 配置。"
+category = "dev-tool"
+mode = "dir"
+paths = [
+    '%LOCALAPPDATA%\JetBrains\*\caches',
+    '%LOCALAPPDATA%\JetBrains\*\index',
+    '%LOCALAPPDATA%\JetBrains\*\jcef_cache',
+    '%LOCALAPPDATA%\JetBrains\*\log',
+    '%LOCALAPPDATA%\JetBrains\*\full-line',
+]
+requires_admin = false
+processes = [
+    "idea64",
+    "pycharm64",
+    "webstorm64",
+    "clion64",
+    "goland64",
+    "rider64",
+    "phpstorm64",
+    "datagrip64",
+    "studio64",
+]
+auto_close_background = false
+min_age_days = 0
+enabled = false
+risk = "medium"
+rebuild_note = "下次打开项目会重新建立索引，可能需要几分钟；项目和 LocalHistory 不受影响"
+tested_app_version = "IntelliJ IDEA / PyCharm"
+last_verified = "2026-12-26"
+
+[[rules]]
+id = "cargo-cache"
+name = "Cargo 下载缓存"
+description = "Rust Cargo 已下载的 crate 归档和解压源码缓存；下次构建会重新下载或解压，离线构建期间不要清理。"
+category = "package-manager"
+mode = "dir"
+paths = [
+    '%USERPROFILE%\.cargo\registry\cache',
+    '%USERPROFILE%\.cargo\registry\src',
+]
+requires_admin = false
+processes = [
+    "cargo",
+    "rustc",
+]
+auto_close_background = false
+min_age_days = 0
+enabled = false
+risk = "medium"
+rebuild_note = "下次 cargo 构建会重新下载或解压 crate；离线构建会失败"
+tested_app_version = "Cargo"
+last_verified = "2026-12-26"
+
+[[rules]]
+id = "pnpm-store"
+name = "pnpm 全局存储"
+description = 'pnpm 内容寻址全局 store（默认 %LOCALAPPDATA%\pnpm\store）；下次 pnpm install 会重新下载包。已安装的 node_modules 通常仍可用。'
+category = "package-manager"
+mode = "contents"
+paths = ['%LOCALAPPDATA%\pnpm\store']
+requires_admin = false
+processes = []
+auto_close_background = false
+min_age_days = 0
+enabled = false
+risk = "medium"
+rebuild_note = "下次 pnpm install 会重新下载包；建议关闭正在运行的安装/构建任务后再清理"
+tested_app_version = "pnpm store v11"
+last_verified = "2026-12-26"
+
+[[rules]]
+id = "python-cache"
+name = "Python 包管理器缓存（pip / uv）"
+description = "pip 和 uv 下载的 wheel/归档 HTTP 缓存；不影响已安装的 Python 包和虚拟环境。"
+category = "package-manager"
+mode = "dir"
+paths = [
+    '%LOCALAPPDATA%\pip\cache',
+    '%LOCALAPPDATA%\uv\cache',
+]
+requires_admin = false
+processes = []
+auto_close_background = false
+min_age_days = 0
+enabled = false
+risk = "low"
+rebuild_note = "下次 pip/uv 安装会重新下载包；不影响已安装环境"
+tested_app_version = "pip / uv"
+last_verified = "2026-12-26"
+
+[[rules]]
+id = "shader-cache"
+name = "DirectX / NVIDIA 着色器缓存"
+description = "Windows Direct3D 着色器缓存、NVIDIA DXCache 和 GLCache；首次启动游戏或图形应用时会重新编译着色器，可能稍慢。"
+category = "shader"
+mode = "contents"
+paths = [
+    '%LOCALAPPDATA%\D3DSCache',
+    '%LOCALAPPDATA%\NVIDIA\DXCache',
+    '%LOCALAPPDATA%\NVIDIA\GLCache',
+]
+requires_admin = false
+processes = []
+auto_close_background = false
+min_age_days = 0
+enabled = false
+risk = "low"
+rebuild_note = "游戏或图形应用首次启动会重新编译着色器，可能稍慢"
+tested_app_version = "Windows 11 / NVIDIA"
+last_verified = "2026-12-26"
+
+[[rules]]
+id = "delivery-optimization"
+name = "Windows 交付优化缓存"
+description = "Windows Update / Microsoft Store 使用的 Delivery Optimization 下载缓存；需要管理员权限。建议不要在更新或安装进行中清理。"
+category = "system-cache"
+mode = "contents"
+paths = ['%SystemRoot%\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache']
+requires_admin = true
+processes = []
+auto_close_background = false
+min_age_days = 0
+enabled = false
+risk = "medium"
+rebuild_note = "需要时会重新下载更新/安装内容；不影响已安装的 Windows 更新"
+tested_app_version = "Windows 11"
+last_verified = ""

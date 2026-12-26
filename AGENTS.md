@@ -12,7 +12,7 @@
 | 二进制 | `diskclean.exe`（GUI）、`diskclean-cli.exe`（CLI + AI 接口） |
 | 规则文件 | 默认程序同目录 `rules.toml`，`DISKCLEAN_RULES` 可覆盖 |
 | 日志目录 | 默认程序同目录 `logs\`，`DISKCLEAN_LOG_DIR` 可覆盖；日志默认保留 20 份 |
-| 默认规则 | 10 条；默认只勾选 4 条低风险规则（npm-cache、temp、edge-cache、firefox-cache） |
+| 默认规则 | 24 条；默认只勾选 4 条低风险规则（npm-cache、temp、edge-cache、firefox-cache） |
 | JSON 契约 | `schema_version = 2`，详见 [docs/AI.md](docs/AI.md) |
 | 安全报告 | [SECURITY.md](SECURITY.md)、`.github/ISSUE_TEMPLATE/`、CI `.github/workflows/ci.yml` |
 
@@ -21,7 +21,7 @@
 ## 常用命令
 
 ```powershell
-cargo test --lib                             # 7 个单元测试
+cargo test --lib                             # 9 个单元测试
 cargo build --release --bins -j 2            # 构建 GUI + CLI（并发过高时用 -j 2）
 .\build.ps1                                  # 构建并复制 exe 到项目根
 .\diskclean-cli.exe version --json
@@ -40,13 +40,13 @@ cargo build --release --bins -j 2            # 构建 GUI + CLI（并发过高�
 | 文件 | 内容 |
 | --- | --- |
 | `src/model.rs` | 数据结构、JSON 契约 schema v2、`PlanInfo`、时间/请求 ID、FNV 哈希、`format_bytes` |
-| `src/rules.rs` | 默认 10 条规则（含风险/重建/验证元数据）、规则读写、校验、自动备份、`upsert_rule`、注释头 |
+| `src/rules.rs` | 默认 24 条规则（含风险/重建/验证元数据）、规则读写、校验、自动备份、`upsert_rule`、注释头 |
 | `src/fsutil.rs` | 路径规范化校验、保护清单、扫描/删除、reparse 处理、错误截断/受保护计数 |
 | `src/scan.rs` | 并行扫描、状态、`overlaps_with`、`ScanReport` |
 | `src/clean.rs` | 清理、进程检查、日志轮转、计划创建/校验、清理后 rescan、`CleanReport` |
 | `src/suggest.rs` | 候选目录发现与规则草稿（草稿默认禁用） |
 | `src/winutil.rs` | Win32：管理员/UAC、进程、磁盘空间、单实例互斥、关键进程黑名单、消息框 |
-| `src/main.rs` | egui GUI：默认安全子集、中文状态、目标预览、确认框、自动关闭选项、UAC 退路、关于/帮助、规则恢复 |
+| `src/main.rs` | egui GUI：统一视觉 token/样式、任务页、宽窄自适应布局、自适应规则行、零字节/状态说明、清理摘要与结果、详情/确认、自动关闭选项、延迟 UAC、关于/帮助、规则恢复 |
 | `src/cli.rs` | CLI、JSON/错误码、退出码、提权 nonce、计划、规则导入导出 |
 
 ## 修改时的同步清单
