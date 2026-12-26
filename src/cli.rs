@@ -1,7 +1,10 @@
-use diskclean::clean::{clean_rules, format_clean_text};
+use diskclean::clean::{
+    clean_rules, create_plan, format_clean_text, load_plan, verify_plan,
+};
 use diskclean::fsutil::expand_env;
 use diskclean::model::{
-    format_bytes, CleanReport, Rule, RuleFile, SuggestReport,
+    format_bytes, new_request_id, CleanReport, Rule, RuleFile, SuggestReport, SCHEMA_VERSION,
+    TOOL_VERSION,
 };
 use diskclean::rules::{load_rules, load_rules_existing, rules_path, save_rules, upsert_rule};
 use diskclean::scan::{format_scan_text, scan_rules, scan_with_suggestions};
@@ -16,37 +19,51 @@ use std::process;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+const EXIT_OK: i32 = 0;
+const EXIT_VALIDATION: i32 = 1;
+const EXIT_USAGE: i32 = 2;
+const EXIT_UNKNOWN_RULE: i32 = 3;
+const EXIT_RULES_MISSING: i32 = 4;
+const EXIT_UAC_CANCELLED: i32 = 5;
+const EXIT_UAC_TIMEOUT: i32 = 6;
+const EXIT_OPERATION_ERRORS: i32 = 7;
+const EXIT_RUNTIME: i32 = 8;
+const EXIT_PLAN: i32 = 9;
+
 const HELP: &str = "\
-diskclean-cli — DiskClean 的 AI/命令行接口（主要命令支持 --json 输出）
+diskclean-cli — DiskClean 的 AI/命令行接口（JSON 契约 schema_version=2）
 
 用法:
-  diskclean-cli scan [--suggest] [--min-mb N] [--rule ID]... [--json]
+  diskclean-cli scan [--suggest] [--min-mb N] [--plan] [--rule ID[,ID...]]... [--json]
       扫描规则目标，输出每条规则的大小、状态、是否可清理。
-      --rule 可重复指定，只扫描这些规则；--suggest 同时扫描
-      %LOCALAPPDATA%、%APPDATA%、%PROGRAMDATA% 下的大目录/缓存类候选，
-      给出候选规则草稿和覆盖情况，供 AI 判断是否新增规则。
-  diskclean-cli clean --all --yes [--json] [--no-auto-close] [--no-elevate]
-  diskclean-cli clean --rule ID[,ID...] --yes [--json] [--no-auto-close] [--no-elevate]
-      执行清理（会永久删除，且必须带 --yes）；--all 只包含 enabled 规则。
-      需要管理员规则时自动触发 UAC；被占用文件自动跳过。
+      --rule 可重复且支持逗号分隔；未知 ID 会报错（退出码 3）。
+      --suggest 同时扫描 %LOCALAPPDATA%、%APPDATA%、%PROGRAMDATA% 的候选目录并给草稿。
+      --plan  生成 plan_id（写入 logs/plans/，10 分钟有效），clean --plan ID 会校验规则与目标未变化。
+  diskclean-cli clean --all --yes [--json] [--auto-close] [--no-elevate] [--no-log]
+  diskclean-cli clean --rule ID[,ID...] --yes [--json] [--auto-close] [--no-elevate] [--no-log]
+  diskclean-cli clean --plan PLAN_ID --yes [--json] [--auto-close] [--no-elevate] [--no-log]
+      执行清理（永久删除，必须 --yes）。--all 只包含 enabled 规则；--all/--rule/--plan 互斥。
+      默认不自动结束进程；--auto-close 才允许结束无可见窗口的后台进程（关键系统进程始终拒绝）。
+      需要管理员规则时自动 UAC；被占用文件自动跳过。默认保留最近 20 份日志。
   diskclean-cli suggest [--min-mb N] [--path DIR]... [--json]
       只做候选发现；--path 可反复指定以深入某个目录。
-  diskclean-cli rules list [--json]
-  diskclean-cli rules path
-  diskclean-cli rules validate [--json]
-  diskclean-cli rules add --file RULE.json|- | --rule-json 'RULE_JSON' [--replace] [--json]
+  diskclean-cli rules list|path|validate [--init] [--json]
+  diskclean-cli rules add --file RULE.json|- | --rule-json JSON [--replace] [--json]
   diskclean-cli rules remove ID [--json]
   diskclean-cli rules reset --force [--json]
+  diskclean-cli rules export [--file OUT.toml] [--json]
+  diskclean-cli rules import --file IN.toml|IN.json [--replace] [--json]
       规则文件默认在程序目录 rules.toml，可用 DISKCLEAN_RULES 覆盖；
       日志目录默认在程序目录 logs\\，可用 DISKCLEAN_LOG_DIR 覆盖。
+      修改规则前自动备份为 rules.toml.bak-<时间>。
       文档: docs/CLI.md、docs/AI.md、docs/RULES.md、docs/SAFETY.md
 
 推荐 AI 工作流:
-  1) diskclean-cli scan --suggest --min-mb 50 --json
+  1) diskclean-cli scan --suggest --min-mb 50 --plan --json
   2) 根据 candidates / suggested_rule 判断并修改规则
   3) diskclean-cli rules add --file new-rule.json --replace
-  4) diskclean-cli scan --json  验证
-  5) 经用户同意后 diskclean-cli clean --all --yes --json
+  4) diskclean-cli scan --plan --json  验证并生成新计划
+  5) 经用户同意后 diskclean-cli clean --plan PLAN_ID --yes --json
 ";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -54,6 +71,8 @@ struct ElevatedRequest {
     rules_path: String,
     rule_ids: Vec<String>,
     auto_close: bool,
+    write_log: bool,
+    nonce: String,
 }
 
 fn main() {
@@ -65,12 +84,26 @@ fn main() {
 fn run(args: &[String]) -> i32 {
     if args.is_empty() || matches!(args[0].as_str(), "help" | "--help" | "-h") {
         println!("{HELP}");
-        return 0;
+        return EXIT_OK;
     }
     match args[0].as_str() {
         "version" | "--version" | "-V" => {
-            println!("diskclean-cli {}", env!("CARGO_PKG_VERSION"));
-            0
+            let json = has_flag(&args[1..], "--json");
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "ok": true,
+                        "command": "version",
+                        "tool_version": TOOL_VERSION,
+                        "schema_version": SCHEMA_VERSION,
+                    }))
+                    .unwrap_or_default()
+                );
+            } else {
+                println!("diskclean-cli {TOOL_VERSION}");
+            }
+            EXIT_OK
         }
         "scan" => cmd_scan(&args[1..]),
         "clean" => cmd_clean(&args[1..]),
@@ -88,16 +121,27 @@ fn has_flag(args: &[String], flag: &str) -> bool {
     args.iter().any(|a| a == flag)
 }
 
-fn emit_error(json: bool, msg: &str) -> i32 {
+fn emit_error_code(json: bool, code: &str, msg: &str, exit: i32) -> i32 {
     if json {
         println!(
             "{}",
-            serde_json::json!({"ok": false, "error": msg})
+            serde_json::to_string_pretty(&serde_json::json!({
+                "ok": false,
+                "command": code,
+                "tool_version": TOOL_VERSION,
+                "request_id": new_request_id(),
+                "error": { "code": code, "message": msg },
+            }))
+            .unwrap_or_default()
         );
     } else {
-        eprintln!("错误: {msg}");
+        eprintln!("错误[{code}]: {msg}");
     }
-    2
+    exit
+}
+
+fn emit_error(json: bool, msg: &str) -> i32 {
+    emit_error_code(json, "usage", msg, EXIT_USAGE)
 }
 
 fn parse_u64(v: &str, name: &str) -> Result<u64, String> {
@@ -109,11 +153,13 @@ fn cmd_scan(args: &[String]) -> i32 {
     let mut with_suggest = false;
     let mut min_mb: u64 = 50;
     let mut filter: Vec<String> = Vec::new();
+    let mut make_plan = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--json" => {}
             "--suggest" => with_suggest = true,
+            "--plan" => make_plan = true,
             "--min-mb" => {
                 i += 1;
                 match args.get(i) {
@@ -161,7 +207,12 @@ fn cmd_scan(args: &[String]) -> i32 {
             u
         };
         if !unknown.is_empty() {
-            return emit_error(json, &format!("未知规则: {}", unknown.join(", ")));
+            return emit_error_code(
+                json,
+                "unknown_rule",
+                &format!("未知规则: {}", unknown.join(", ")),
+                EXIT_UNKNOWN_RULE,
+            );
         }
         rf.rules
             .iter()
@@ -169,11 +220,26 @@ fn cmd_scan(args: &[String]) -> i32 {
             .cloned()
             .collect()
     };
-    let rep = if with_suggest {
+    let mut rep = if with_suggest {
         scan_with_suggestions(&rules_list, is_admin(), &rp, min_mb.saturating_mul(1024 * 1024))
     } else {
         scan_rules(&rules_list, is_admin(), &rp)
     };
+    if make_plan {
+        let plan_rule_ids: Vec<String> = if filter.is_empty() {
+            rf.rules
+                .iter()
+                .filter(|r| r.enabled)
+                .map(|r| r.id.clone())
+                .collect()
+        } else {
+            rules_list.iter().map(|r| r.id.clone()).collect()
+        };
+        match create_plan(&rf.rules, &plan_rule_ids, &rp) {
+            Ok(plan) => rep.plan = Some(plan),
+            Err(e) => return emit_error_code(json, "plan_invalid", &e, EXIT_PLAN),
+        }
+    }
     if json {
         match serde_json::to_string_pretty(&rep) {
             Ok(s) => println!("{s}"),
@@ -205,7 +271,7 @@ fn cmd_scan(args: &[String]) -> i32 {
             }
         }
     }
-    0
+    if rep.ok { EXIT_OK } else { EXIT_OPERATION_ERRORS }
 }
 
 fn cmd_clean(args: &[String]) -> i32 {
@@ -213,16 +279,27 @@ fn cmd_clean(args: &[String]) -> i32 {
     let mut all = false;
     let mut rule_ids: Vec<String> = Vec::new();
     let mut yes = false;
-    let mut auto_close = true;
+    let mut auto_close = false;
     let mut no_elevate = false;
+    let mut no_log = false;
+    let mut plan_id: Option<String> = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--json" => {}
             "--all" => all = true,
             "--yes" => yes = true,
+            "--auto-close" => auto_close = true,
             "--no-auto-close" => auto_close = false,
+            "--no-log" => no_log = true,
             "--no-elevate" => no_elevate = true,
+            "--plan" => {
+                i += 1;
+                match args.get(i) {
+                    Some(v) => plan_id = Some(v.clone()),
+                    None => return emit_error(json, "--plan 缺少计划 ID"),
+                }
+            }
             "--rule" => {
                 i += 1;
                 match args.get(i) {
@@ -244,18 +321,38 @@ fn cmd_clean(args: &[String]) -> i32 {
     if !yes {
         return emit_error(json, "clean 需要 --yes 确认（或由用户明确授权后调用）");
     }
-    if all && !rule_ids.is_empty() {
+    if plan_id.is_some() && (all || !rule_ids.is_empty()) {
+        return emit_error(json, "--plan 不能与 --all 或 --rule 同时使用");
+    }
+    if plan_id.is_none() && all && !rule_ids.is_empty() {
         return emit_error(json, "--all 与 --rule 不能同时使用");
     }
-    if !all && rule_ids.is_empty() {
-        return emit_error(json, "clean 需要 --all 或 --rule ID");
+    if plan_id.is_none() && !all && rule_ids.is_empty() {
+        return emit_error(json, "clean 需要 --all、--rule ID 或 --plan ID");
     }
     let rp = rules_path();
     let rf = match load_rules(&rp) {
         Ok(rf) => rf,
-        Err(e) => return emit_error(json, &e),
+        Err(e) => return emit_error_code(json, "rules_invalid", &e, EXIT_VALIDATION),
     };
-    let selected_ids: Vec<String> = if all {
+    let selected_ids: Vec<String> = if let Some(pid) = &plan_id {
+        let plan = match load_plan(pid) {
+            Ok(p) => p,
+            Err(e) => return emit_error_code(json, "plan_invalid", &e, EXIT_PLAN),
+        };
+        let selected = match verify_plan(&plan, &rf.rules, &rp) {
+            Ok(s) => s,
+            Err(e) => {
+                let code = if e.contains("过期") {
+                    "plan_expired"
+                } else {
+                    "plan_stale"
+                };
+                return emit_error_code(json, code, &e, EXIT_PLAN);
+            }
+        };
+        selected.into_iter().map(|r| r.id).collect()
+    } else if all {
         rf.rules
             .iter()
             .filter(|r| r.enabled)
@@ -266,7 +363,14 @@ fn cmd_clean(args: &[String]) -> i32 {
         for want in &rule_ids {
             match rf.rules.iter().find(|r| r.id.eq_ignore_ascii_case(want)) {
                 Some(r) => ids.push(r.id.clone()),
-                None => return emit_error(json, &format!("未知规则: {want}")),
+                None => {
+                    return emit_error_code(
+                        json,
+                        "unknown_rule",
+                        &format!("未知规则: {want}"),
+                        EXIT_UNKNOWN_RULE,
+                    )
+                }
             }
         }
         ids.sort();
@@ -285,10 +389,10 @@ fn cmd_clean(args: &[String]) -> i32 {
             .any(|r| selected_ids.iter().any(|id| id.eq_ignore_ascii_case(&r.id)) && r.requires_admin);
 
     if need_admin && !no_elevate {
-        return elevate_clean(&rp, &selected_ids, auto_close, json);
+        return elevate_clean(&rp, &selected_ids, auto_close, !no_log, json);
     }
 
-    let rep = clean_rules(&rf.rules, &selected_ids, admin, auto_close, &rp);
+    let rep = clean_rules(&rf.rules, &selected_ids, admin, auto_close, !no_log, &rp);
     print_clean(&rep, json)
 }
 
@@ -301,33 +405,42 @@ fn print_clean(rep: &CleanReport, json: bool) -> i32 {
     } else {
         print!("{}", format_clean_text(rep));
     }
-    0
+    if rep.ok { EXIT_OK } else { EXIT_OPERATION_ERRORS }
 }
 
-fn elevate_clean(rp: &Path, ids: &[String], auto_close: bool, json: bool) -> i32 {
+fn elevate_clean(rp: &Path, ids: &[String], auto_close: bool, write_log: bool, json: bool) -> i32 {
+    let nonce = new_request_id();
     let req = ElevatedRequest {
         rules_path: rp.to_string_lossy().to_string(),
         rule_ids: ids.to_vec(),
         auto_close,
+        write_log,
+        nonce: nonce.clone(),
     };
-    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f");
     let dir = env::temp_dir();
     let req_path = dir.join(format!("diskclean-elev-{}-{}.json", process::id(), stamp));
     let res_path = dir.join(format!("diskclean-elev-{}-{}-result.json", process::id(), stamp));
     if let Err(e) = fs::write(&req_path, serde_json::to_string_pretty(&req).unwrap_or_default()) {
-        return emit_error(json, &format!("写入提权请求失败: {e}"));
+        return emit_error_code(json, "runtime", &format!("写入提权请求失败: {e}"), EXIT_RUNTIME);
     }
     let Ok(exe) = env::current_exe() else {
-        return emit_error(json, "无法定位 diskclean-cli.exe");
+        return emit_error_code(json, "runtime", "无法定位 diskclean-cli.exe", EXIT_RUNTIME);
     };
     let params = format!(
-        "__elevated-clean \"{}\" \"{}\"",
+        "__elevated-clean \"{}\" \"{}\" {}",
         req_path.display(),
-        res_path.display()
+        res_path.display(),
+        nonce
     );
     if let Err(e) = shell_execute_runas(&exe, &params, false) {
         let _ = fs::remove_file(&req_path);
-        return emit_error(json, &e);
+        let code = if e.contains("UAC") {
+            "uac_cancelled"
+        } else {
+            "elevated_failed"
+        };
+        return emit_error_code(json, code, &e, EXIT_UAC_CANCELLED);
     }
     let deadline = Instant::now() + Duration::from_secs(900);
     while Instant::now() < deadline {
@@ -338,42 +451,71 @@ fn elevate_clean(rp: &Path, ids: &[String], auto_close: bool, json: bool) -> i32
                 Err(e) => {
                     let _ = fs::remove_file(&res_path);
                     let _ = fs::remove_file(&req_path);
-                    return emit_error(json, &format!("读取管理员结果失败: {e}"));
+                    return emit_error_code(
+                        json,
+                        "elevated_failed",
+                        &format!("读取管理员结果失败: {e}"),
+                        EXIT_UAC_TIMEOUT,
+                    );
                 }
             };
             let _ = fs::remove_file(&res_path);
             let _ = fs::remove_file(&req_path);
-            let parsed: Result<serde_json::Value, _> = serde_json::from_str(&text);
-            let ok = parsed
-                .as_ref()
-                .ok()
-                .and_then(|v| v.get("ok"))
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
+            let val: serde_json::Value = match serde_json::from_str(&text) {
+                Ok(v) => v,
+                Err(e) => {
+                    return emit_error_code(
+                        json,
+                        "elevated_failed",
+                        &format!("管理员结果不是有效 JSON: {e}"),
+                        EXIT_UAC_TIMEOUT,
+                    )
+                }
+            };
+            if val.get("request_id").and_then(|v| v.as_str()) != Some(nonce.as_str()) {
+                return emit_error_code(
+                    json,
+                    "elevated_failed",
+                    "管理员结果校验失败（nonce 不匹配）",
+                    EXIT_UAC_TIMEOUT,
+                );
+            }
+            let ok = val.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
             if json {
                 println!("{text}");
             } else {
                 match serde_json::from_str::<CleanReport>(&text) {
                     Ok(rep) => print!("{}", format_clean_text(&rep)),
-                    Err(_) => {
-                        eprintln!("{text}");
-                    }
+                    Err(_) => eprintln!("{text}"),
                 }
             }
-            return if ok { 0 } else { 2 };
+            if ok {
+                return EXIT_OK;
+            }
+            return if val.get("error").is_some() {
+                EXIT_UAC_TIMEOUT
+            } else {
+                EXIT_OPERATION_ERRORS
+            };
         }
         sleep(Duration::from_millis(150));
     }
     let _ = fs::remove_file(&req_path);
-    emit_error(json, "等待管理员进程超时（请确认 UAC 是否已授权）")
+    emit_error_code(
+        json,
+        "uac_timeout",
+        "等待管理员进程超时（请确认 UAC 是否已授权）",
+        EXIT_UAC_TIMEOUT,
+    )
 }
 
 fn cmd_elevated(args: &[String]) -> i32 {
     if args.len() < 2 {
-        return 2;
+        return EXIT_USAGE;
     }
     let req_path = &args[0];
     let res_path = &args[1];
+    let nonce = args.get(2).cloned().unwrap_or_default();
     let write = |v: &serde_json::Value| {
         let text = serde_json::to_string_pretty(v).unwrap_or_default();
         let tmp = format!("{res_path}.tmp");
@@ -386,7 +528,12 @@ fn cmd_elevated(args: &[String]) -> i32 {
     {
         Ok(r) => r,
         Err(e) => {
-            write(&serde_json::json!({"ok": false, "error": format!("读取提权请求失败: {e}")}));
+            write(&serde_json::json!({
+                "ok": false,
+                "request_id": nonce,
+                "tool_version": TOOL_VERSION,
+                "error": { "code": "elevated_failed", "message": format!("读取提权请求失败: {e}") }
+            }));
             return 0;
         }
     };
@@ -394,11 +541,24 @@ fn cmd_elevated(args: &[String]) -> i32 {
     let rf = match load_rules(&rp) {
         Ok(rf) => rf,
         Err(e) => {
-            write(&serde_json::json!({"ok": false, "error": e}));
+            write(&serde_json::json!({
+                "ok": false,
+                "request_id": nonce,
+                "tool_version": TOOL_VERSION,
+                "error": { "code": "rules_invalid", "message": e }
+            }));
             return 0;
         }
     };
-    let rep = clean_rules(&rf.rules, &req.rule_ids, is_admin(), req.auto_close, &rp);
+    let mut rep = clean_rules(
+        &rf.rules,
+        &req.rule_ids,
+        is_admin(),
+        req.auto_close,
+        req.write_log,
+        &rp,
+    );
+    rep.request_id = if req.nonce.is_empty() { nonce } else { req.nonce };
     let text = serde_json::to_string_pretty(&rep).unwrap_or_default();
     let tmp = format!("{res_path}.tmp");
     let _ = fs::write(&tmp, text);
@@ -497,7 +657,7 @@ fn format_suggest_text(rep: &SuggestReport) -> String {
 
 fn cmd_rules(args: &[String]) -> i32 {
     if args.is_empty() || matches!(args[0].as_str(), "help" | "--help" | "-h") {
-        println!("rules list [--json] | rules path | rules validate [--init] [--json] | rules add --file FILE|- | --rule-json JSON [--replace] [--json] | rules remove ID [--json] | rules reset --force [--json]");
+        println!("rules list [--json] | rules path | rules validate [--init] [--json] | rules add --file FILE|- | --rule-json JSON [--replace] [--json] | rules remove ID [--json] | rules reset --force [--json] | rules export [--file OUT] [--json] | rules import --file IN [--replace] [--json]");
         return 0;
     }
     let json = has_flag(&args[1..], "--json");
@@ -510,13 +670,23 @@ fn cmd_rules(args: &[String]) -> i32 {
             let rp = rules_path();
             let rf = match load_rules_existing(&rp) {
                 Ok(rf) => rf,
-                Err(e) => return emit_error(json, &e),
+                Err(e) => {
+                    let missing = e.starts_with("规则文件不存在");
+                    return emit_error_code(
+                        json,
+                        if missing { "rules_missing" } else { "rules_invalid" },
+                        &e,
+                        if missing { EXIT_RULES_MISSING } else { EXIT_VALIDATION },
+                    );
+                }
             };
             if json {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&serde_json::json!({
                         "ok": true,
+                        "command": "rules_list",
+                        "tool_version": TOOL_VERSION,
                         "rules_path": rp.to_string_lossy(),
                         "count": rf.rules.len(),
                         "rules": rf.rules,
@@ -553,6 +723,8 @@ fn cmd_rules(args: &[String]) -> i32 {
                             "{}",
                             serde_json::to_string_pretty(&serde_json::json!({
                                 "ok": true,
+                                "command": "rules_validate",
+                                "tool_version": TOOL_VERSION,
                                 "rules_path": rp.to_string_lossy(),
                                 "count": rf.rules.len(),
                                 "errors": [],
@@ -562,23 +734,30 @@ fn cmd_rules(args: &[String]) -> i32 {
                     } else {
                         println!("规则校验通过: {} 条 ({})", rf.rules.len(), rp.display());
                     }
-                    0
+                    EXIT_OK
                 }
                 Err(e) => {
+                    let missing = e.starts_with("规则文件不存在");
+                    let code = if missing { "rules_missing" } else { "rules_invalid" };
+                    let exit = if missing { EXIT_RULES_MISSING } else { EXIT_VALIDATION };
                     if json {
                         println!(
                             "{}",
                             serde_json::to_string_pretty(&serde_json::json!({
                                 "ok": false,
+                                "command": "rules_validate",
+                                "tool_version": TOOL_VERSION,
+                                "request_id": new_request_id(),
+                                "error": { "code": code, "message": e },
                                 "rules_path": rp.to_string_lossy(),
                                 "errors": [e],
                             }))
                             .unwrap_or_default()
                         );
                     } else {
-                        eprintln!("规则校验失败: {e}");
+                        eprintln!("规则校验失败[{code}]: {e}");
                     }
-                    1
+                    exit
                 }
             }
         }
@@ -651,12 +830,11 @@ fn cmd_rules(args: &[String]) -> i32 {
             let rp = rules_path();
             let mut rf = match load_rules(&rp) {
                 Ok(rf) => rf,
-                Err(e) => return emit_error(json, &e),
+                Err(e) => return emit_error_code(json, "rules_invalid", &e, EXIT_VALIDATION),
             };
             let mut added = Vec::new();
             let mut replaced = Vec::new();
             for r in new_rules {
-                let existed = rf.rules.iter().any(|x| x.id.eq_ignore_ascii_case(&r.id));
                 match upsert_rule(&mut rf, r.clone(), replace) {
                     Ok(was_replaced) => {
                         if was_replaced {
@@ -665,22 +843,25 @@ fn cmd_rules(args: &[String]) -> i32 {
                             added.push(r.id.clone());
                         }
                     }
-                    Err(e) => return emit_error(json, &e),
+                    Err(e) => return emit_error_code(json, "rules_invalid", &e, EXIT_VALIDATION),
                 }
-                let _ = existed;
             }
-            if let Err(e) = save_rules(&rp, &rf) {
-                return emit_error(json, &e);
-            }
+            let backup = match save_rules(&rp, &rf) {
+                Ok(b) => b,
+                Err(e) => return emit_error_code(json, "runtime", &e, EXIT_RUNTIME),
+            };
             if json {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&serde_json::json!({
                         "ok": true,
+                        "command": "rules_add",
+                        "tool_version": TOOL_VERSION,
                         "rules_path": rp.to_string_lossy(),
                         "added": added,
                         "replaced": replaced,
                         "count": rf.rules.len(),
+                        "backup_path": backup.map(|p| p.to_string_lossy().to_string()),
                     }))
                     .unwrap_or_default()
                 );
@@ -693,7 +874,7 @@ fn cmd_rules(args: &[String]) -> i32 {
                     rf.rules.len()
                 );
             }
-            0
+            EXIT_OK
         }
         "remove" => {
             let id = match args.get(1) {
@@ -703,31 +884,40 @@ fn cmd_rules(args: &[String]) -> i32 {
             let rp = rules_path();
             let mut rf = match load_rules(&rp) {
                 Ok(rf) => rf,
-                Err(e) => return emit_error(json, &e),
+                Err(e) => return emit_error_code(json, "rules_invalid", &e, EXIT_VALIDATION),
             };
             let before = rf.rules.len();
             rf.rules.retain(|r| !r.id.eq_ignore_ascii_case(id));
             if rf.rules.len() == before {
-                return emit_error(json, &format!("规则不存在: {id}"));
+                return emit_error_code(
+                    json,
+                    "unknown_rule",
+                    &format!("规则不存在: {id}"),
+                    EXIT_UNKNOWN_RULE,
+                );
             }
-            if let Err(e) = save_rules(&rp, &rf) {
-                return emit_error(json, &e);
-            }
+            let backup = match save_rules(&rp, &rf) {
+                Ok(b) => b,
+                Err(e) => return emit_error_code(json, "runtime", &e, EXIT_RUNTIME),
+            };
             if json {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&serde_json::json!({
                         "ok": true,
+                        "command": "rules_remove",
+                        "tool_version": TOOL_VERSION,
                         "rules_path": rp.to_string_lossy(),
                         "removed": id,
                         "count": rf.rules.len(),
+                        "backup_path": backup.map(|p| p.to_string_lossy().to_string()),
                     }))
                     .unwrap_or_default()
                 );
             } else {
                 println!("已删除规则 {id}，现在共 {} 条", rf.rules.len());
             }
-            0
+            EXIT_OK
         }
         "reset" => {
             if !has_flag(&args[1..], "--force") {
@@ -735,23 +925,171 @@ fn cmd_rules(args: &[String]) -> i32 {
             }
             let rp = rules_path();
             let rf = RuleFile::new(diskclean::rules::default_rules());
-            if let Err(e) = save_rules(&rp, &rf) {
-                return emit_error(json, &e);
-            }
+            let backup = match save_rules(&rp, &rf) {
+                Ok(b) => b,
+                Err(e) => return emit_error_code(json, "runtime", &e, EXIT_RUNTIME),
+            };
             if json {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&serde_json::json!({
                         "ok": true,
+                        "command": "rules_reset",
+                        "tool_version": TOOL_VERSION,
                         "rules_path": rp.to_string_lossy(),
                         "count": rf.rules.len(),
+                        "backup_path": backup.map(|p| p.to_string_lossy().to_string()),
                     }))
                     .unwrap_or_default()
                 );
             } else {
                 println!("已恢复默认 {} 条规则: {}", rf.rules.len(), rp.display());
             }
-            0
+            EXIT_OK
+        }
+        "export" => {
+            let mut file: Option<String> = None;
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--json" => {}
+                    "--file" => {
+                        i += 1;
+                        match args.get(i) {
+                            Some(v) => file = Some(v.clone()),
+                            None => return emit_error(json, "--file 缺少参数"),
+                        }
+                    }
+                    other => return emit_error(json, &format!("rules export 未知参数: {other}")),
+                }
+                i += 1;
+            }
+            let rp = rules_path();
+            let rf = match load_rules_existing(&rp) {
+                Ok(rf) => rf,
+                Err(e) => return emit_error_code(json, "rules_invalid", &e, EXIT_VALIDATION),
+            };
+            let toml_text = match toml::to_string_pretty(&rf) {
+                Ok(t) => format!("{}{}", diskclean::rules::RULES_HEADER, t),
+                Err(e) => return emit_error_code(json, "runtime", &e.to_string(), EXIT_RUNTIME),
+            };
+            if let Some(f) = &file {
+                if let Err(e) = fs::write(f, &toml_text) {
+                    return emit_error_code(json, "runtime", &e.to_string(), EXIT_RUNTIME);
+                }
+            }
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "ok": true,
+                        "command": "rules_export",
+                        "tool_version": TOOL_VERSION,
+                        "rules_path": rp.to_string_lossy(),
+                        "file": file,
+                        "rules": rf.rules,
+                    }))
+                    .unwrap_or_default()
+                );
+            } else if file.is_none() {
+                print!("{toml_text}");
+            } else {
+                println!("已导出 {} 条规则到 {}", rf.rules.len(), file.unwrap_or_default());
+            }
+            EXIT_OK
+        }
+        "import" => {
+            let mut file: Option<String> = None;
+            let mut replace = false;
+            let mut i = 1;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--json" => {}
+                    "--replace" => replace = true,
+                    "--file" => {
+                        i += 1;
+                        match args.get(i) {
+                            Some(v) => file = Some(v.clone()),
+                            None => return emit_error(json, "--file 缺少参数"),
+                        }
+                    }
+                    other => return emit_error(json, &format!("rules import 未知参数: {other}")),
+                }
+                i += 1;
+            }
+            let Some(f) = file else {
+                return emit_error(json, "rules import 需要 --file");
+            };
+            let text = match fs::read_to_string(&f) {
+                Ok(t) => t,
+                Err(e) => return emit_error_code(json, "runtime", &e.to_string(), EXIT_RUNTIME),
+            };
+            let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+            let new_rules: Vec<Rule> = if text.trim_start().starts_with('{') || text.trim_start().starts_with('[') {
+                let val: serde_json::Value = match serde_json::from_str(text) {
+                    Ok(v) => v,
+                    Err(e) => return emit_error_code(json, "rules_invalid", &e.to_string(), EXIT_VALIDATION),
+                };
+                if val.is_array() {
+                    match serde_json::from_value(val) {
+                        Ok(v) => v,
+                        Err(e) => return emit_error_code(json, "rules_invalid", &e.to_string(), EXIT_VALIDATION),
+                    }
+                } else if val.get("rules").is_some() {
+                    match serde_json::from_value::<RuleFile>(val) {
+                        Ok(rf) => rf.rules,
+                        Err(e) => return emit_error_code(json, "rules_invalid", &e.to_string(), EXIT_VALIDATION),
+                    }
+                } else {
+                    match serde_json::from_value::<Rule>(val) {
+                        Ok(r) => vec![r],
+                        Err(e) => return emit_error_code(json, "rules_invalid", &e.to_string(), EXIT_VALIDATION),
+                    }
+                }
+            } else {
+                match toml::from_str::<RuleFile>(text) {
+                    Ok(rf) => rf.rules,
+                    Err(e) => return emit_error_code(json, "rules_invalid", &e.to_string(), EXIT_VALIDATION),
+                }
+            };
+            let rp = rules_path();
+            let mut rf = match load_rules(&rp) {
+                Ok(rf) => rf,
+                Err(e) => return emit_error_code(json, "rules_invalid", &e, EXIT_VALIDATION),
+            };
+            let mut added = Vec::new();
+            let mut replaced = Vec::new();
+            for r in new_rules {
+                match upsert_rule(&mut rf, r.clone(), replace) {
+                    Ok(was_replaced) => {
+                        if was_replaced { replaced.push(r.id.clone()); } else { added.push(r.id); }
+                    }
+                    Err(e) => return emit_error_code(json, "rules_invalid", &e, EXIT_VALIDATION),
+                }
+            }
+            let backup = match save_rules(&rp, &rf) {
+                Ok(b) => b,
+                Err(e) => return emit_error_code(json, "runtime", &e, EXIT_RUNTIME),
+            };
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "ok": true,
+                        "command": "rules_import",
+                        "tool_version": TOOL_VERSION,
+                        "rules_path": rp.to_string_lossy(),
+                        "added": added,
+                        "replaced": replaced,
+                        "count": rf.rules.len(),
+                        "backup_path": backup.map(|p| p.to_string_lossy().to_string()),
+                    }))
+                    .unwrap_or_default()
+                );
+            } else {
+                println!("已导入 {} 条规则，共 {} 条", added.len() + replaced.len(), rf.rules.len());
+            }
+            EXIT_OK
         }
         other => emit_error(json, &format!("rules 未知子命令: {other}")),
     }

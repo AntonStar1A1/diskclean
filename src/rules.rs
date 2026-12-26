@@ -14,6 +14,7 @@ pub const RULES_HEADER: &str = "\
 #                        visible windows are never closed (rule is skipped).
 # min_age_days: only touch targets whose newest mtime is at least N days old (0 = off).
 # enabled: default check state in the GUI; `clean --all` includes it.
+# risk / rebuild_note / tested_app_version / last_verified: informational metadata.
 ";
 
 pub fn rules_path() -> PathBuf {
@@ -29,10 +30,13 @@ pub fn rules_path() -> PathBuf {
     dir.join("rules.toml")
 }
 
-/// The 10 rules recorded from the manual cleanup session.
+/// The 10 built-in rules. `enabled` controls the default check state and
+/// `clean --all` inclusion; the safe subset (npm, temp, Edge, Firefox) is on
+/// by default, while larger/optional caches require an explicit opt-in.
 pub fn default_rules() -> Vec<Rule> {
     let s = |v: &str| v.to_string();
     let paths = |v: &[&str]| v.iter().map(|p| p.to_string()).collect::<Vec<_>>();
+    let verified = || s("2026-12-26");
     vec![
         Rule {
             id: s("npm-cache"),
@@ -46,6 +50,10 @@ pub fn default_rules() -> Vec<Rule> {
             auto_close_background: false,
             min_age_days: 0,
             enabled: true,
+            risk: s("low"),
+            rebuild_note: s("下次 npm install/npx 会重新下载所需包"),
+            tested_app_version: s("npm"),
+            last_verified: verified(),
         },
         Rule {
             id: s("electron-updater"),
@@ -57,8 +65,12 @@ pub fn default_rules() -> Vec<Rule> {
             requires_admin: false,
             processes: vec![],
             auto_close_background: false,
-            min_age_days: 0,
-            enabled: true,
+            min_age_days: 1,
+            enabled: false,
+            risk: s("medium"),
+            rebuild_note: s("应用下次更新时会重新下载安装包"),
+            tested_app_version: s("electron-updater"),
+            last_verified: verified(),
         },
         Rule {
             id: s("install-staging"),
@@ -74,12 +86,16 @@ pub fn default_rules() -> Vec<Rule> {
             processes: vec![],
             auto_close_background: false,
             min_age_days: 1,
-            enabled: true,
+            enabled: false,
+            risk: s("medium"),
+            rebuild_note: s("可能重新触发安装/更新下载"),
+            tested_app_version: s("claude-code/opencode"),
+            last_verified: verified(),
         },
         Rule {
             id: s("edge-cache"),
             name: s("Edge 浏览器缓存"),
-            description: s("Service Worker / 代码 / HTTP 缓存。Edge 有窗口时跳过；只有后台进程时会自动结束后清理。"),
+            description: s("Service Worker / 代码 / HTTP 缓存。Edge 有窗口时跳过；只有后台进程时可按选项结束后清理。"),
             category: s("browser"),
             mode: RuleMode::Dir,
             paths: paths(&[
@@ -93,11 +109,15 @@ pub fn default_rules() -> Vec<Rule> {
             auto_close_background: true,
             min_age_days: 0,
             enabled: true,
+            risk: s("low"),
+            rebuild_note: s("页面首次加载可能略慢，缓存自动重建"),
+            tested_app_version: s("Edge 159"),
+            last_verified: verified(),
         },
         Rule {
             id: s("firefox-cache"),
             name: s("Firefox 浏览器缓存"),
-            description: s("各 Firefox 配置目录的 cache2。Firefox 有窗口时跳过；只有后台进程时会自动结束后清理。"),
+            description: s("各 Firefox 配置目录的 cache2。Firefox 有窗口时跳过；只有后台进程时可按选项结束后清理。"),
             category: s("browser"),
             mode: RuleMode::Dir,
             paths: paths(&["%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles\\*\\cache2"]),
@@ -106,6 +126,10 @@ pub fn default_rules() -> Vec<Rule> {
             auto_close_background: true,
             min_age_days: 0,
             enabled: true,
+            risk: s("low"),
+            rebuild_note: s("页面首次加载可能略慢，缓存自动重建"),
+            tested_app_version: s("Firefox"),
+            last_verified: verified(),
         },
         Rule {
             id: s("playwright"),
@@ -118,20 +142,28 @@ pub fn default_rules() -> Vec<Rule> {
             processes: vec![],
             auto_close_background: false,
             min_age_days: 0,
-            enabled: true,
+            enabled: false,
+            risk: s("high"),
+            rebuild_note: s("需重新执行 npx playwright install，可能需要代理下载数百 MB"),
+            tested_app_version: s("Playwright"),
+            last_verified: verified(),
         },
         Rule {
             id: s("temp"),
             name: s("临时文件"),
-            description: s("用户和 Windows 临时目录的内容；正在占用的文件自动跳过。"),
+            description: s("用户和 Windows 临时目录的内容（仅 1 天前）；正在占用的文件自动跳过。"),
             category: s("temp"),
             mode: RuleMode::Contents,
             paths: paths(&["%LOCALAPPDATA%\\Temp", "C:\\Windows\\Temp"]),
             requires_admin: false,
             processes: vec![],
             auto_close_background: false,
-            min_age_days: 0,
+            min_age_days: 1,
             enabled: true,
+            risk: s("low"),
+            rebuild_note: s("临时文件由应用按需重建；1 天内的新文件会被跳过"),
+            tested_app_version: s("Windows 11"),
+            last_verified: verified(),
         },
         Rule {
             id: s("wechat-logs"),
@@ -144,12 +176,16 @@ pub fn default_rules() -> Vec<Rule> {
             processes: vec![],
             auto_close_background: false,
             min_age_days: 0,
-            enabled: true,
+            enabled: false,
+            risk: s("low"),
+            rebuild_note: s("日志会继续产生；不影响聊天记录"),
+            tested_app_version: s("WeChat 4.x"),
+            last_verified: verified(),
         },
         Rule {
             id: s("wps-addons"),
             name: s("WPS 插件缓存"),
-            description: s("WPS 插件池与插件数据；WPS 会在下次启动时自动重新下载。有窗口时跳过，只有后台进程时自动结束。"),
+            description: s("WPS 插件池与插件数据；WPS 会在下次启动时自动重新下载。有窗口时跳过，只有后台进程时可按选项结束。"),
             category: s("office"),
             mode: RuleMode::Dir,
             paths: paths(&[
@@ -168,7 +204,11 @@ pub fn default_rules() -> Vec<Rule> {
             ],
             auto_close_background: true,
             min_age_days: 0,
-            enabled: true,
+            enabled: false,
+            risk: s("medium"),
+            rebuild_note: s("下次启动 WPS 会重新下载插件"),
+            tested_app_version: s("WPS"),
+            last_verified: verified(),
         },
         Rule {
             id: s("programdata"),
@@ -184,7 +224,11 @@ pub fn default_rules() -> Vec<Rule> {
             processes: vec![s("lghub"), s("lghub_updater")],
             auto_close_background: true,
             min_age_days: 0,
-            enabled: true,
+            enabled: false,
+            risk: s("medium"),
+            rebuild_note: s("G HUB 会按需重建缓存；小米电脑管家可能需要重新检查更新"),
+            tested_app_version: s("LGHUB/Timi"),
+            last_verified: verified(),
         },
     ]
 }
@@ -216,19 +260,33 @@ pub fn load_rules(path: &Path) -> Result<RuleFile, String> {
     }
 }
 
-pub fn save_rules(path: &Path, rf: &RuleFile) -> Result<(), String> {
+pub fn save_rules(path: &Path, rf: &RuleFile) -> Result<Option<PathBuf>, String> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent).map_err(|e| format!("无法创建目录 {}: {e}", parent.display()))?;
         }
     }
+    let backup = if path.exists() {
+        let file_name = path
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| "rules.toml".into());
+        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f");
+        let backup = path.with_file_name(format!("{file_name}.bak-{stamp}"));
+        fs::copy(path, &backup)
+            .map(|_| Some(backup))
+            .unwrap_or(None)
+    } else {
+        None
+    };
     let body = toml::to_string_pretty(rf).map_err(|e| format!("序列化规则失败: {e}"))?;
     let tmp = path.with_extension("toml.tmp");
     fs::write(&tmp, format!("{RULES_HEADER}{body}")).map_err(|e| format!("写入规则失败: {e}"))?;
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         format!("替换规则文件失败: {e}")
-    })
+    })?;
+    Ok(backup)
 }
 
 pub fn validate_rule(rule: &Rule) -> Result<(), String> {
@@ -263,6 +321,9 @@ pub fn validate_rule(rule: &Rule) -> Result<(), String> {
     for p in &rule.processes {
         if p.trim().is_empty() {
             return Err(format!("规则 {} 含有空进程名", rule.id));
+        }
+        if crate::winutil::is_critical_process(p.trim()) {
+            return Err(format!("规则 {} 不能引用关键系统进程: {p}", rule.id));
         }
     }
     Ok(())

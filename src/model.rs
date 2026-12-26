@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
+pub const TOOL_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// How a matched path is removed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,6 +60,18 @@ pub struct Rule {
     /// Default check state in the GUI and included in `--all`.
     #[serde(default = "default_true")]
     pub enabled: bool,
+    /// low / medium / high (informational; shown in the GUI).
+    #[serde(default)]
+    pub risk: String,
+    /// What the user should expect after deleting this cache.
+    #[serde(default)]
+    pub rebuild_note: String,
+    /// Application version the rule was last verified against (informational).
+    #[serde(default)]
+    pub tested_app_version: String,
+    /// Last verification date, e.g. 2026-12-26 (informational).
+    #[serde(default)]
+    pub last_verified: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -78,6 +91,12 @@ impl RuleFile {
     pub fn new(rules: Vec<Rule>) -> Self {
         Self { version: 1, rules }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ErrorInfo {
+    pub code: String,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -121,6 +140,8 @@ pub struct RuleScan {
     pub skipped_recent_bytes: u64,
     #[serde(default)]
     pub error_count: u64,
+    #[serde(default)]
+    pub overlaps_with: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -136,9 +157,27 @@ pub struct Candidate {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlanInfo {
+    pub id: String,
+    pub created_at: String,
+    pub expires_at: String,
+    pub rules_path: String,
+    pub rules_hash: String,
+    pub target_digest: String,
+    pub target_count: usize,
+    pub rule_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScanReport {
     pub schema_version: u32,
     pub ok: bool,
+    pub command: String,
+    pub tool_version: String,
+    pub request_id: String,
+    pub started_at: String,
+    pub duration_ms: u64,
+    pub has_errors: bool,
     pub admin: bool,
     pub rules_path: String,
     pub scanned_at: String,
@@ -151,6 +190,8 @@ pub struct ScanReport {
     pub candidates: Option<Vec<Candidate>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub candidates_min_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan: Option<PlanInfo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -163,6 +204,10 @@ pub struct RuleClean {
     pub deleted_files: u64,
     pub skipped_files: u64,
     pub skipped_recent_bytes: u64,
+    #[serde(default)]
+    pub protected_skipped: u64,
+    #[serde(default)]
+    pub errors_truncated: u64,
     pub message: String,
     pub errors: Vec<String>,
 }
@@ -171,12 +216,21 @@ pub struct RuleClean {
 pub struct CleanReport {
     pub schema_version: u32,
     pub ok: bool,
+    pub command: String,
+    pub tool_version: String,
+    pub request_id: String,
+    pub started_at: String,
+    pub duration_ms: u64,
+    pub has_errors: bool,
     pub admin: bool,
     pub rules_path: String,
     pub cleaned_at: String,
     pub disk_before: DiskInfo,
     pub disk_after: DiskInfo,
     pub freed_bytes: u64,
+    pub disk_free_delta_bytes: i64,
+    pub remaining_bytes: u64,
+    pub remaining_files: u64,
     pub deleted_files: u64,
     pub skipped_files: u64,
     pub rules: Vec<RuleClean>,
@@ -187,6 +241,12 @@ pub struct CleanReport {
 pub struct SuggestReport {
     pub schema_version: u32,
     pub ok: bool,
+    pub command: String,
+    pub tool_version: String,
+    pub request_id: String,
+    pub started_at: String,
+    pub duration_ms: u64,
+    pub has_errors: bool,
     pub rules_path: String,
     pub generated_at: String,
     pub min_bytes: u64,
@@ -211,6 +271,28 @@ pub fn format_bytes(n: u64) -> String {
     } else {
         format!("{v:.1} {}", units[i])
     }
+}
+
+pub fn now_rfc3339() -> String {
+    chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, false)
+}
+
+pub fn new_request_id() -> String {
+    format!(
+        "{}-{}",
+        chrono::Local::now().format("%Y%m%d%H%M%S%3f"),
+        std::process::id()
+    )
+}
+
+/// Stable 64-bit FNV-1a hash used for plan/digest matching (not security).
+pub fn stable_hash(s: &str) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in s.as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("{h:016x}")
 }
 
 #[cfg(test)]

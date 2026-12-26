@@ -1,160 +1,142 @@
 # DiskClean
 
-**Windows 磁盘缓存清理工具** —— Rust + egui，一个窗口、10 条内置规则、一键清理，同时提供面向 AI / 脚本的 JSON 命令行接口。
+**给人和 AI Agent 共用的可审计 Windows 磁盘清理工具** —— Rust + egui，GUI 一键清理，CLI/AI 提供 JSON 契约、规则草稿与审计日志。
 
 [![Release](https://img.shields.io/github/v/release/AntonStar1A1/diskclean)](https://github.com/AntonStar1A1/diskclean/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6)
 
-> DiskClean 是规则驱动的缓存清理工具：内置规则只指向缓存、日志、旧更新包和中断残留，删除前逐项校验保护清单；保护清单之外的文件不会被规则自动涉及，但自定义规则仍需谨慎。详见 [docs/SAFETY.md](docs/SAFETY.md)。
+> 它不是系统优化器：只做规则驱动的缓存、日志、旧更新包和安装残留清理。所有删除都可回溯到规则路径、扫描状态、清理日志和保护检查；不会清理注册表、驱动、隐私或做文件粉碎。删除前请先看扫描预览和确认窗口，保护清单见 [docs/SAFETY.md](docs/SAFETY.md)。
 
-## 目录
+## 为什么是 DiskClean
 
-- [快速开始](#快速开始)
-- [功能一览](#功能一览)
-- [默认 10 条规则](#默认-10-条规则)
-- [图形界面](#图形界面)
-- [命令行与 AI 接口](#命令行与-ai-接口)
-- [规则文件](#规则文件)
-- [安全机制](#安全机制)
-- [从源码构建](#从源码构建)
-- [项目结构](#项目结构)
-- [文档](#文档)
-- [限制与注意事项](#限制与注意事项)
+- **规则可审计**：`rules.toml` 是纯文本；每条规则有路径、模式、风险等级、重建说明和验证日期。
+- **人机共用**：GUI 负责预览/确认/中文状态；`diskclean-cli.exe` 提供纯 JSON 输出、稳定错误码和计划令牌（plan_id），Agent 不用自己递归扫盘。
+- **默认安全**：首次只默认勾选低风险缓存（npm、Temp、Edge、Firefox）；其他规则需显式勾选；清理前必须确认。
+- **纯本地**：不联网、不上传遥测；规则和日志都在本机，日志默认只保留最近 20 份。
 
 ## 快速开始
 
 ### 普通用户
 
-1. 打开 [Releases](https://github.com/AntonStar1A1/diskclean/releases)，下载 `diskclean-v0.1.2-windows-x64.zip` 并解压。
-2. 双击 `diskclean.exe`（或 `启动 DiskClean.bat`），在 UAC 弹窗点“是”。
-3. 窗口会自动扫描全部规则；默认勾选全部 10 条规则，可按需取消。
-4. 点 **一键清理（已选 N 条）** 执行清理，完成后自动重新扫描并显示释放量。
-5. 每次清理会在 `logs\clean-YYYYMMDD-HHMMSS-mmm-pid.json` 生成日志。
+1. 打开 [Releases](https://github.com/AntonStar1A1/diskclean/releases)，下载 `diskclean-v0.2.0-windows-x64.zip` 并解压（压缩包内有 `DiskClean-v0.2.0/` 顶层目录）。
+2. 双击 `diskclean.exe`（或 `启动 DiskClean.bat`），Windows 会先弹 UAC——管理员权限用于 ProgramData 规则和 `C:\Windows\Temp`；拒绝 UAC 时可选择以非管理员模式继续（管理员规则会被跳过）。
+3. 程序首次启动会读取/创建 `rules.toml`，然后自动扫描；默认只勾选 **npm-cache、temp、edge-cache、firefox-cache** 四条低风险规则。
+4. 展开每条规则的“目标路径”确认实际将删除的内容；需要更多清理时再勾选其他规则（Playwright、微信日志、WPS、ProgramData 等默认不勾）。
+5. 点 **一键清理**，在确认窗口核对规则、预计体积和将要结束的后台进程，再点 **确认永久删除**。
+6. 清理后自动重新扫描；日志在 `logs\`（默认保留最近 20 份），规则备份为 `rules.toml.bak-<时间>`。
 
-> **警告**：清理是永久删除（不进入回收站），且一键清理没有二次确认弹窗。执行前请先看扫描结果；有可见窗口的应用会跳过对应规则。
+> 首次试跑建议只勾 1–2 条低风险缓存（如 `npm-cache`），查看日志后再放开其他规则。清理是永久删除，不进入回收站。
 
 ### AI / 脚本
 
 ```powershell
-# 1) 扫描并输出 JSON（只读，安全）
-.\diskclean-cli.exe scan --json
-.\diskclean-cli.exe scan --suggest --min-mb 50 --json
+# 1) 只读扫描 + 候选发现，并生成计划令牌（默认 10 分钟有效）
+.\diskclean-cli.exe scan --suggest --min-mb 50 --plan --json
 
-# 2) 根据 candidates / suggested_rule 更新规则
+# 2) 基于 candidates / suggested_rule 复核并更新规则
 .\diskclean-cli.exe rules add --file new-rule.json --replace --json
 
-# 3) 清理（会永久删除，必须得到用户同意；--yes 是强制确认）
-.\diskclean-cli.exe clean --all --yes --json
+# 3) 验证规则并生成新计划（目标或规则变化会使旧计划失效）
+.\diskclean-cli.exe rules validate --json
+.\diskclean-cli.exe scan --plan --json
+
+# 4) 仅在用户明确同意后执行清理（--plan 会校验规则文件和目标清单未变化）
+.\diskclean-cli.exe clean --plan PLAN_ID --yes --json
 ```
 
-AI 推荐流程和完整 JSON 契约见 [docs/AI.md](docs/AI.md)；命令行参数见 [docs/CLI.md](docs/CLI.md)。
-
-## 功能一览
-
-- **10 条内置规则**：npm、Electron 更新器、安装残留、Edge、Firefox、Playwright、Temp、微信日志、WPS 插件、G HUB / 小米电脑管家，默认全部启用。
-- **图形界面**：egui 原生窗口，中文显示，自动扫描、逐条勾选/全选、一键清理、清理后自动重扫。
-- **AI / 脚本接口**：`scan`、`suggest`、`clean`、`rules` 全部支持 JSON 输出；`scan --suggest` 会找出大目录/缓存类候选并生成规则草稿。
-- **规则可维护**：`rules.toml` 可直接手改，也可通过 `diskclean-cli rules add/remove/reset` 维护；支持 `%ENV%` 环境变量和单级通配符 `*` / `?`。
-- **安全**：保护路径白名单、不跟随符号链接/联接点、占用文件自动跳过、可见窗口的应用不强制关闭、需要管理员时自动 UAC。
-- **日志**：每次清理写结构化 JSON 报告，便于复查、排错和后续 AI 处理。
-- **纯本地**：不联网、不上传任何数据；所有操作在本机完成。
+AI 完整契约、退出码、错误码和字段说明见 [docs/AI.md](docs/AI.md) 与 [docs/CLI.md](docs/CLI.md)。
 
 ## 默认 10 条规则
 
-完整路径和细节见 [docs/RULES.md](docs/RULES.md)。
+默认勾选（`enabled=true`）：`npm-cache`、`temp`、`edge-cache`、`firefox-cache`。其余默认不勾选，可手工勾选或用 `--rule` 指定。完整路径见 [docs/RULES.md](docs/RULES.md)。
 
-| ID | 用途 | 模式 | 管理员 | 说明 |
-| --- | --- | --- | --- | --- |
-| `npm-cache` | `%LOCALAPPDATA%\npm-cache`、`%USERPROFILE%\.npm` | `dir` | 否 | npm/npx 下载缓存，删后按需重下 |
-| `electron-updater` | `%LOCALAPPDATA%\*-updater` | `dir` | 否 | 各 Electron 应用更新安装包 |
-| `install-staging` | `%LOCALAPPDATA%\Programs\.@*-aidesktop.ready-*`、`%APPDATA%\npm\node_modules\@anthropic-ai\.claude-code-*` | `dir` | 否 | 仅清理超过 1 天的安装残留 |
-| `edge-cache` | `%LOCALAPPDATA%\Microsoft\Edge\User Data\Default\...` 下 4 个缓存目录 | `dir` | 否 | Edge 有窗口时跳过；仅后台进程时自动结束 |
-| `firefox-cache` | `%LOCALAPPDATA%\Mozilla\Firefox\Profiles\*\cache2` | `dir` | 否 | 同上 |
-| `playwright` | `%LOCALAPPDATA%\ms-playwright` | `dir` | 否 | 用 Playwright 时需重新 `npx playwright install` |
-| `temp` | `%LOCALAPPDATA%\Temp`、`C:\Windows\Temp` | `contents` | 否（部分文件需管理员） | 只清目录内容，占用文件跳过 |
-| `wechat-logs` | `%APPDATA%\Tencent\xwechat\log\*.xlog` | `files` | 否 | 只删 .xlog，不关微信、不碰聊天记录 |
-| `wps-addons` | `%APPDATA%\kingsoft\wps\addons\pool`、`...\data` | `dir` | 否 | WPS 下次启动会重新下载 |
-| `programdata` | `C:\ProgramData\LGHUB\cache`、`C:\ProgramData\Timi Personal Computing\Update` | `contents` | 是 | 先关/结束后台 G HUB 进程，保留目录本身 |
+| ID | 用途 | 模式 | 默认勾选 | 风险 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| `npm-cache` | npm/npx 下载缓存 | `dir` | ✅ | low | 删后按需重下 |
+| `electron-updater` | Electron 更新器安装包缓存 | `dir` | ❌ | medium | 仅处理 1 天前，更新时重下 |
+| `install-staging` | 安装更新残留 | `dir` | ❌ | medium | 仅处理 1 天前 |
+| `edge-cache` | Edge 4 个缓存目录 | `dir` | ✅ | low | 有窗口时跳过 |
+| `firefox-cache` | Firefox `cache2` | `dir` | ✅ | low | 有窗口时跳过 |
+| `playwright` | Playwright 浏览器内核 | `dir` | ❌ | high | 需重新 `npx playwright install` |
+| `temp` | 用户/Windows 临时文件内容 | `contents` | ✅ | low | 仅处理 1 天前，保留目录 |
+| `wechat-logs` | 微信 `*.xlog` 日志 | `files` | ❌ | low | 不关微信、不碰聊天记录 |
+| `wps-addons` | WPS 插件池/数据 | `dir` | ❌ | medium | WPS 下次启动重新下载 |
+| `programdata` | G HUB 缓存 + 小米电脑管家更新包 | `contents` | ❌ | medium | 需管理员；保留目录 |
 
 ## 图形界面
 
-1. 启动后自动请求一次管理员权限（`diskclean.exe --no-elevate` 可跳过，仅用于测试；管理员规则会显示 `needs_admin`）。
-2. 自动扫描并显示每条规则的**大小、文件数、状态**（`ok` / `needs_admin` / `needs_close` / `partial` / `error` 等）。
-3. 默认勾选全部 10 条规则；可逐条取消/勾选，或用 **全选 / 全不选**。
-4. **扫描** 重新估算；**一键清理（已选 N 条）** 按勾选规则删除，结束后自动重新扫描。
-5. 当前规则文件、日志位置和界面状态见上方提示；`AI/命令行接口` 一行给出了 CLI 入口。
-
-界面说明与截图：[`screenshot.png`](screenshot.png)。
+- 顶部显示版本、管理员状态、规则文件路径；右侧 **关于/帮助** 包含日志目录、CLI 用法、更新指引。
+- 默认安全勾选，显示每条规则的预计体积、中文状态（可清理 / 需管理员 / 需关闭应用 / 部分完成 / 出错等）、风险等级和“删除后”说明。
+- 每条规则可展开 **目标路径**（最多显示前 50 项）预览实际将处理的对象。
+- **一键清理** 先弹出确认窗口：列出将处理的规则、预计释放量，以及（勾选自动结束选项时）将结束的后台进程；确认后才永久删除。
+- **自动结束后台进程** 是显式复选框，默认关闭；只有无可见窗口的进程才可能被结束，关键系统进程始终拒绝。
+- 删除后显示释放量、被占用文件数、磁盘可用空间变化和清理后剩余量；被占用文件下次清理会自动重试。
+- 扫描超过 5 分钟会提示重新扫描；规则文件解析错误时提供“重新加载规则 / 默认规则重建（自动备份）/ 打开规则文件夹”。
+- 单实例运行；UAC 被拒后可选择非管理员模式继续。
 
 ## 命令行与 AI 接口
 
-发行包包含两个可执行文件：
-
 | 程序 | 用途 |
 | --- | --- |
-| `diskclean.exe` | 图形界面，自动请求管理员权限 |
-| `diskclean-cli.exe` | 命令行 / AI 接口，支持 `--json` |
-
-常用命令：
+| `diskclean.exe` | 图形界面，启动时自动请求管理员权限 |
+| `diskclean-cli.exe` | 命令行 / AI 接口，支持 `--json` 和 `schema_version = 2` |
 
 ```bat
 diskclean-cli.exe help
-diskclean-cli.exe version
+diskclean-cli.exe version --json
 diskclean-cli.exe scan --json
-diskclean-cli.exe scan --suggest --min-mb 50 --json
+diskclean-cli.exe scan --suggest --min-mb 50 --plan --json
 diskclean-cli.exe suggest --min-mb 200 --json
 diskclean-cli.exe rules list --json
 diskclean-cli.exe rules validate --json
 diskclean-cli.exe rules add --file new-rule.json --replace --json
 diskclean-cli.exe rules remove edge-cache --json
+diskclean-cli.exe rules export --file rules-export.toml --json
+diskclean-cli.exe rules import --file rules-export.toml --replace --json
+diskclean-cli.exe clean --plan PLAN_ID --yes --json
 diskclean-cli.exe clean --all --yes --json
 diskclean-cli.exe clean --rule npm-cache,edge-cache --yes --json
 ```
 
-完整参数、退出码、JSON 字段与状态枚举见：
+- `clean` 默认不自动结束进程；需要时显式加 `--auto-close`。
+- `--all` 只包含 `enabled=true` 的规则；`--all` / `--rule` / `--plan` 互斥。
+- 退出码：`0` 成功；`1` 规则校验失败；`2` 用法错误；`3` 未知规则；`4` 规则文件不存在；`5` UAC 取消；`6` UAC 超时/提权失败；`7` 清理或扫描有部分/错误；`8` 运行错误；`9` 计划无效/过期/过期目标变化。
+- `--no-log` 可关闭本次日志；默认保留最近 20 份清理日志；修改规则前自动生成 `.bak` 备份。
+- `rules list` 与 `rules validate` 默认只读；`rules validate --init` 才创建默认规则文件。
 
-- [docs/CLI.md](docs/CLI.md) —— 命令行参考
-- [docs/AI.md](docs/AI.md) —— AI/Agent 契约与工作流
-- [docs/RULES.md](docs/RULES.md) —— 规则字段和匹配语义
-- [docs/SAFETY.md](docs/SAFETY.md) —— 保护清单、删除语义和限制
+完整参数与 JSON 字段：[docs/CLI.md](docs/CLI.md)、[docs/AI.md](docs/AI.md)。
 
 ## 规则文件
 
-- 位置：默认与程序同目录的 `rules.toml`；可用环境变量 `DISKCLEAN_RULES` 指向其他路径。
-- 首次运行时若文件不存在，会写入内置的 10 条默认规则。
-- 可用 `diskclean-cli rules add --file rule.json` 更新，也可手动编辑；格式错误时 `rules validate` 会报出原因。
-- 传入 `rules add` 的 JSON 可以是单条规则对象、规则数组，或 `{"version":1,"rules":[...]}`；支持 UTF-8 BOM。
-- 在 PowerShell 中调用建议用 `--file` 或 `--file -`（通过管道），避免 JSON 引号被二次解析。
+- 位置：默认程序同目录 `rules.toml`；可用环境变量 `DISKCLEAN_RULES` 覆盖。
+- 首次运行若文件不存在会写入默认 10 条规则；解析失败不会覆盖原文件。
+- 字段：`id`、`name`、`description`、`category`、`mode`、`paths`、`requires_admin`、`processes`、`auto_close_background`、`min_age_days`、`enabled`，以及信息性元数据 `risk`、`rebuild_note`、`tested_app_version`、`last_verified`。
+- 路径只接受盘符绝对路径；拒绝 UNC/设备路径、相对路径、`.`/`..` 和尾点/空格；`%ENV%` 与单级 `*`/`?` 通配符可用。
+- 修改规则自动备份为 `rules.toml.bak-<时间>`；`rules export` / `rules import` 可用于备份迁移。
+- PowerShell 调用建议用 `--file` 或管道 `--file -`。
 
 ## 安全机制
 
-- **保护路径**：`%USERPROFILE%` 及其常见个人目录、`.dsh` 等工具目录、`C:\Windows`（仅 `Temp` 例外）、`C:\Program Files`、`C:\Program Files (x86)`、`C:\ProgramData\Adobe/Microsoft/Package Cache/MySQL`、Edge/Firefox 配置、`%APPDATA%\npm`、`%APPDATA%\Tencent`、`%APPDATA%\kingsoft` 等全部受保护，仅明确允许的子路径可删。完整清单见 [docs/SAFETY.md](docs/SAFETY.md)。
-- **白名单式删除**：规则命中的每个目录/文件在删除前都会再次经过保护检查；目标内部若含受保护路径也会跳过并记录错误。
-- **不跟随链接**：符号链接/联接点（reparse point）不会被遍历；顶层目标若本身是链接则跳过；递归删除时只删除链接本身，不删除链接目标。
-- **占用文件跳过**：删除失败的文件记录到 `errors` / `skipped_files`，不中断其他规则。
-- **进程处理**：有可见窗口的应用正在运行时跳过该规则；仅后台进程且规则 `auto_close_background=true` 时才结束进程，等待 1.2 秒后复查。
-- **管理员**：非管理员时 `requires_admin` 规则被跳过（`needs_admin`）；GUI 启动时提权；CLI 在需要时弹 UAC 并在 900 秒内等待结果。
-- **永久删除**：清理不进入回收站，且没有二次确认弹窗（CLI 用 `--yes` 强制确认）。
+- **路径规范化**：用 Win32 `GetFullPathNameW` + `GetLongPathNameW` 解析长路径/8.3 短名后再匹配保护清单。
+- **保护清单**：`C:\Users` 下除当前用户 `AppData`/`.npm` 外默认受保护；个人目录、Chrome/Chromium、Packages、系统目录、Edge/Firefox 配置、Tencent/WPS/npm 配置等均在保护范围，仅显式允许的子路径可删。完整清单见 [docs/SAFETY.md](docs/SAFETY.md)。
+- **删除入口复核**：每个目标、每个递归子项都检查保护；`Files` 模式必须目标是文件；符号链接/联接点不跟随其目标。
+- **进程**：有可见窗口的应用跳过；关键系统进程硬黑名单；只有显式启用自动关闭且规则允许时才结束无窗口后台进程。
+- **管理员**：非管理员时管理员规则跳过；GUI 启动提权，CLI 在需要时通过 UAC 启动隐藏子进程并校验 nonce。
+- **日志与规则**：日志仅本地、默认保留 20 份，含删除路径文本，分享前请脱敏；规则修改有自动备份。
 
 ## 从源码构建
 
-环境要求：Windows 10/11 x64、Rust 1.96+ 与 MSVC 工具链（本仓库在 Rust 1.96.1 上构建）。
+环境：Windows 10/11 x64、Rust 1.96+ 与 MSVC 工具链。
 
 ```powershell
-cargo test
+cargo test --lib
 cargo build --release --bins
-# 可选：把产物复制到程序目录（等价于 build.ps1）
 copy target\release\diskclean.exe .
 copy target\release\diskclean-cli.exe .
 ```
 
-产物：
-
-- `target\release\diskclean.exe`：GUI（约 11.7 MB）
-- `target\release\diskclean-cli.exe`：CLI / AI 接口（约 1 MB）
-
-`build.ps1` 会重新构建并复制两个 exe。测试目前是 7 个单元测试（通配符、环境变量/模式、路径别名防护、用户目录/浏览器配置保护、Files 模式目录陷阱、字节格式化等）。
+`build.ps1` 等价于构建并复制两个 exe。当前 7 个单元测试（通配符、环境变量/模式、路径别名防护、用户目录/浏览器配置保护、Files 模式目录陷阱、字节格式化）。CI 见 `.github/workflows/ci.yml`。
 
 ## 项目结构
 
@@ -162,25 +144,28 @@ copy target\release\diskclean-cli.exe .
 .
 ├─ src/
 │  ├─ lib.rs        共享库入口
-│  ├─ model.rs      数据结构、JSON 输出格式、状态枚举
-│  ├─ rules.rs      默认 10 条规则、rules.toml 读写与校验
-│  ├─ fsutil.rs     路径/env/通配符、保护清单、扫描体积、删除实现
-│  ├─ scan.rs       规则扫描与 ScanReport 组装
-│  ├─ clean.rs      清理、进程处理、CleanReport 与日志
-│  ├─ suggest.rs    候选目录发现与规则草稿生成
-│  ├─ winutil.rs    Win32：管理员检测、UAC、进程、磁盘空间
+│  ├─ model.rs      数据结构、JSON 契约 schema_version=2、工具函数
+│  ├─ rules.rs      默认规则、规则读写/校验/备份、rules.toml 注释头
+│  ├─ fsutil.rs     路径/env/通配符、保护清单、扫描体积、删除
+│  ├─ scan.rs       并行扫描、状态、规则重叠标记
+│  ├─ clean.rs      清理、进程、日志轮转、计划令牌、清理后复查
+│  ├─ suggest.rs    候选目录发现与规则草稿
+│  ├─ winutil.rs    Win32：管理员/UAC/进程/磁盘空间/单实例/关键进程
 │  ├─ main.rs       egui 图形界面
-│  └─ cli.rs        命令行、JSON 输出、提权流程
+│  └─ cli.rs        命令行、JSON 输出、错误码、提权、规则导入导出
 ├─ rules.toml       默认规则文件
+├─ 使用说明.txt     压缩包内快速上手说明
 ├─ Cargo.toml       Rust 依赖与两个 binary 定义
 ├─ build.ps1        构建并复制 exe 的脚本
 ├─ diskclean.exe    GUI 预编译产物
 ├─ diskclean-cli.exe CLI 预编译产物
 ├─ 启动 DiskClean.bat
 ├─ docs/            详细文档
-├─ AGENTS.md        给 AI agent 的仓库说明
+├─ SECURITY.md      安全报告与已知限制
+├─ AGENTS.md        AI/Agent 仓库指南
 ├─ CONTRIBUTING.md  贡献指南
 ├─ CHANGELOG.md     版本记录
+├─ .github/         Issue 模板与 CI
 └─ LICENSE          MIT
 ```
 
@@ -188,24 +173,34 @@ copy target\release\diskclean-cli.exe .
 
 | 文档 | 面向 | 内容 |
 | --- | --- | --- |
-| [README.md](README.md) | 所有人 | 项目总览、快速开始、默认规则、构建方式 |
-| [AGENTS.md](AGENTS.md) | AI / Agent | 项目约束、常用命令、修改代码/规则/发布时的清单 |
-| [docs/CLI.md](docs/CLI.md) | 脚本 / AI | 所有命令、参数、退出码、环境变量 |
-| [docs/AI.md](docs/AI.md) | AI / Agent | JSON 数据契约、候选审查清单、推荐工作流 |
-| [docs/RULES.md](docs/RULES.md) | 用户 / AI | 规则字段、匹配语义、默认规则详情、新增规则示例 |
-| [docs/SAFETY.md](docs/SAFETY.md) | 用户 / 审查者 | 保护路径清单、删除/链接/进程/UAC 行为、限制 |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 开发者 | 模块职责、数据流、提权流程、构建与发布 |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | 贡献者 | 开发环境、测试、提交与发布流程 |
+| [README.md](README.md) | 所有人 | 总览、快速开始、默认规则、界面、CLI 速查、构建 |
+| [AGENTS.md](AGENTS.md) | AI / Agent | 项目约束、代码地图、修改清单、安全边界 |
+| [docs/CLI.md](docs/CLI.md) | 脚本 / AI | 全部命令、参数、退出码、错误码、计划令牌 |
+| [docs/AI.md](docs/AI.md) | AI / Agent | JSON schema v2、状态枚举、工作流、候选审查 |
+| [docs/RULES.md](docs/RULES.md) | 用户 / AI | 规则字段、匹配语义、默认规则、元数据、导入导出 |
+| [docs/SAFETY.md](docs/SAFETY.md) | 用户 / 审查者 | 保护清单、路径规范化、进程/UAC/日志/限制 |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 开发者 | 模块职责、数据流、提权协议、测试与发布 |
+| [SECURITY.md](SECURITY.md) | 所有人 | 私密漏洞报告、安全模型、已知限制 |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | 贡献者 | 开发环境、测试、发布流程 |
 
-## 限制与注意事项
+## 常见现象速查
 
-- 仅支持 Windows 10/11 x64。
-- 清理是永久删除且不可恢复；请先 `scan` 确认结果。
-- 统计大小是文件逻辑长度（`metadata.len()`），不是 NTFS 压缩/稀疏/分配后占用；`total_reclaimable_bytes` 只汇总状态为 `ok` 的规则。
-- 规则文件使用严格解析（未知字段会报错）；新增字段需同步更新 `src/model.rs` 与文档。
-- 日志写入失败不会中断清理，此时返回的 `log_path` 为 `null`。
-- 规则修改后需重启 GUI 或让 CLI 重新执行（CLI 每次调用都会读取规则文件）；GUI 运行时不会热重载规则。
-- 当前候选发现 `suggest` 只查看指定根的**直接子项**（`--path` 可深入某目录），按大小和名称关键词筛选；`suggested_rule` 只是草稿，AI 必须复核 `protected`、`mode`、`processes`、`min_age_days`。
+- **`needs_admin` / 已跳过（需管理员）**：以管理员运行，或只清理用户级规则。
+- **`needs_close` / 已跳过（应用占用）**：关闭对应应用窗口；如果只允许后台进程，勾选“自动结束后台进程”或加 `--auto-close`。
+- **`partial` / `protected`**：部分目标受保护或无法读取；看规则卡片的“目标路径”和日志里的 `errors`，不要绕过保护清单。
+- **改了 `rules.toml` 不生效**：GUI 不热重载，点“重新加载规则”或重启；CLI 每次调用重新读取。
+- **释放量小于预期**：逻辑大小（`freed_bytes`）与磁盘可用空间增量（`disk_free_delta_bytes`）可能因簇对齐、压缩/稀疏、硬链接而不同；日志会同时给出清理后剩余量。
+- **管理员权限被拒**：可选择非管理员模式继续；ProgramData 规则会显示 `needs_admin` 并跳过。
+- **规则文件损坏**：在界面点“用默认规则重建（自动备份）”，或 `diskclean-cli rules validate --json` 查看错误。
+
+## 非目标与限制
+
+- 不做注册表清理、驱动清理、卸载器、隐私擦除、文件粉碎、备份恢复。
+- 仅支持 Windows 10/11 x64；统计按逻辑大小 `metadata.len()`，不等同 NTFS 分配大小；硬链接可能重复计数。
+- 检查与删除之间仍存在 TOCTOU 窗口（尚未改为全句柄级删除）；修改保护清单/删除逻辑前请阅读 [SECURITY.md](SECURITY.md)。
+- GUI 不热重载规则；无自动更新，更新请到 GitHub Releases 手动下载；不联网、不发送遥测。
+- 日志默认保留 20 份，只根据文件名 `clean-*.json` 清理；规则备份（`rules.toml.bak-*`）不会自动删除。
+- 规则扩展（更多浏览器 Profile、包管理器、国产软件缓存）需在真实 Windows 上验证命中率和保护例外后再加入默认集。
 
 ## License
 

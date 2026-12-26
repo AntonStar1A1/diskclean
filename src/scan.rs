@@ -2,13 +2,14 @@ use crate::fsutil::{
     expand_rule, inspect_path, is_old_enough, is_protected,
 };
 use crate::model::{
-    format_bytes, Rule, RuleMode, RuleScan, ScanReport, TargetScan, SCHEMA_VERSION,
+    format_bytes, new_request_id, now_rfc3339, Rule, RuleMode, RuleScan, ScanReport,
+    TargetScan, SCHEMA_VERSION, TOOL_VERSION,
 };
 use crate::suggest::{default_suggest_roots, suggest_roots};
-use crate::winutil::{disk_info, list_processes, ProcInfo};
-use chrono::Local;
+use crate::winutil::{disk_info, is_critical_process, list_processes, ProcInfo};
 use rayon::prelude::*;
 use std::path::Path;
+use std::time::Instant;
 
 pub fn running_for_rule(rule: &Rule, procs: &[ProcInfo]) -> Vec<ProcInfo> {
     let names: Vec<String> = rule
@@ -42,11 +43,45 @@ fn scan_internal(
     rules_path: &Path,
     suggest_min_bytes: Option<u64>,
 ) -> ScanReport {
+    let started = Instant::now();
+    let started_at = now_rfc3339();
     let procs = list_processes();
-    let rule_scans: Vec<RuleScan> = rules
+    let mut rule_scans: Vec<RuleScan> = rules
         .par_iter()
         .map(|r| scan_rule(r, admin, &procs))
         .collect();
+
+    // Mark rules whose target sets overlap (same or ancestor/descendant path).
+    let paths_of: Vec<Vec<String>> = rule_scans
+        .iter()
+        .map(|rs| {
+            rs.targets
+                .iter()
+                .filter(|t| t.exists && !t.path.contains('*') && !t.path.contains('?'))
+                .map(|t| t.path.trim_end_matches('\\').to_ascii_lowercase())
+                .collect()
+        })
+        .collect();
+    for i in 0..rule_scans.len() {
+        let mut overlaps = Vec::new();
+        for j in 0..rule_scans.len() {
+            if i == j {
+                continue;
+            }
+            if paths_of[i].iter().any(|a| {
+                paths_of[j].iter().any(|b| {
+                    a == b
+                        || a.starts_with(&format!("{b}\\"))
+                        || b.starts_with(&format!("{a}\\"))
+                })
+            }) {
+                overlaps.push(rule_scans[j].id.clone());
+            }
+        }
+        overlaps.sort();
+        overlaps.dedup();
+        rule_scans[i].overlaps_with = overlaps;
+    }
 
     let mut total_bytes = 0u64;
     let mut total_files = 0u64;
@@ -58,6 +93,9 @@ fn scan_internal(
             total_reclaimable += rs.bytes;
         }
     }
+    let has_errors = rule_scans
+        .iter()
+        .any(|r| r.status == "error" || r.status == "partial");
 
     let (candidates, candidates_min_bytes) = if let Some(min_bytes) = suggest_min_bytes {
         let roots = default_suggest_roots();
@@ -68,10 +106,16 @@ fn scan_internal(
 
     ScanReport {
         schema_version: SCHEMA_VERSION,
-        ok: true,
+        ok: !has_errors,
+        command: "scan".to_string(),
+        tool_version: TOOL_VERSION.to_string(),
+        request_id: new_request_id(),
+        started_at,
+        duration_ms: started.elapsed().as_millis() as u64,
+        has_errors,
         admin,
         rules_path: rules_path.to_string_lossy().to_string(),
-        scanned_at: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+        scanned_at: now_rfc3339(),
         disk: disk_info(),
         rules: rule_scans,
         total_bytes,
@@ -79,6 +123,7 @@ fn scan_internal(
         total_reclaimable_bytes: total_reclaimable,
         candidates,
         candidates_min_bytes,
+        plan: None,
     }
 }
 
@@ -107,6 +152,7 @@ pub fn scan_rule(rule: &Rule, admin: bool, procs: &[ProcInfo]) -> RuleScan {
                 running_processes: vec![],
                 skipped_recent_bytes: 0,
                 error_count: 1,
+                overlaps_with: vec![],
             };
         }
         Ok(patterns) => {
@@ -154,10 +200,21 @@ pub fn scan_rule(rule: &Rule, admin: bool, procs: &[ProcInfo]) -> RuleScan {
         hard_error = true;
     }
 
+    let critical_running: Vec<String> = running_names
+        .iter()
+        .filter(|n| is_critical_process(n))
+        .cloned()
+        .collect();
+
     let (status, message) = if !admin && rule.requires_admin {
         (
             "needs_admin".to_string(),
             "需要管理员权限（当前进程未提权），跳过".to_string(),
+        )
+    } else if !critical_running.is_empty() {
+        (
+            "needs_close".to_string(),
+            format!("规则引用了关键系统进程，已跳过: {}", critical_running.join(", ")),
         )
     } else if !running.is_empty() && visible {
         (
@@ -208,6 +265,7 @@ pub fn scan_rule(rule: &Rule, admin: bool, procs: &[ProcInfo]) -> RuleScan {
         running_processes: running_names,
         skipped_recent_bytes: skipped_recent,
         error_count,
+        overlaps_with: vec![],
     }
 }
 

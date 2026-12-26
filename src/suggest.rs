@@ -1,6 +1,5 @@
 use crate::fsutil::{contains_protected, expand_env, expand_rule, inspect_path, is_protected};
 use crate::model::{Candidate, Rule, RuleMode, SuggestReport, SCHEMA_VERSION};
-use chrono::Local;
 use rayon::prelude::*;
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
@@ -98,7 +97,11 @@ fn make_rule(path: &str, reason: &str, is_dir: bool) -> Rule {
         processes: vec![],
         auto_close_background: false,
         min_age_days: 0,
-        enabled: true,
+        enabled: false,
+        risk: "medium".into(),
+        rebuild_note: "由 suggest 自动生成，请确认删除后是否需要重新下载".into(),
+        tested_app_version: String::new(),
+        last_verified: String::new(),
     }
 }
 
@@ -263,13 +266,22 @@ pub fn suggest_and_report(
     min_bytes: u64,
     rules_path: &Path,
 ) -> SuggestReport {
+    let started = std::time::Instant::now();
+    let started_at = crate::model::now_rfc3339();
+    let candidates = suggest_roots(roots, rules, min_bytes);
     SuggestReport {
         schema_version: SCHEMA_VERSION,
         ok: true,
+        command: "suggest".to_string(),
+        tool_version: crate::model::TOOL_VERSION.to_string(),
+        request_id: crate::model::new_request_id(),
+        started_at,
+        duration_ms: started.elapsed().as_millis() as u64,
+        has_errors: false,
         rules_path: rules_path.to_string_lossy().to_string(),
-        generated_at: Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+        generated_at: crate::model::now_rfc3339(),
         min_bytes,
         roots: roots.iter().map(|r| r.to_string_lossy().to_string()).collect(),
-        candidates: suggest_roots(roots, rules, min_bytes),
+        candidates,
     }
 }

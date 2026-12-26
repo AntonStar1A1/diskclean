@@ -9,6 +9,7 @@
 #                        visible windows are never closed (rule is skipped).
 # min_age_days: only touch targets whose newest mtime is at least N days old (0 = off).
 # enabled: default check state in the GUI; `clean --all` includes it.
+# risk / rebuild_note / tested_app_version / last_verified: informational metadata.
 version = 1
 
 [[rules]]
@@ -26,6 +27,10 @@ processes = []
 auto_close_background = false
 min_age_days = 0
 enabled = true
+risk = "low"
+rebuild_note = "下次 npm install/npx 会重新下载所需包"
+tested_app_version = "npm"
+last_verified = "2026-12-26"
 
 [[rules]]
 id = "electron-updater"
@@ -37,8 +42,12 @@ paths = ['%LOCALAPPDATA%\*-updater']
 requires_admin = false
 processes = []
 auto_close_background = false
-min_age_days = 0
-enabled = true
+min_age_days = 1
+enabled = false
+risk = "medium"
+rebuild_note = "应用下次更新时会重新下载安装包"
+tested_app_version = "electron-updater"
+last_verified = "2026-12-26"
 
 [[rules]]
 id = "install-staging"
@@ -54,12 +63,16 @@ requires_admin = false
 processes = []
 auto_close_background = false
 min_age_days = 1
-enabled = true
+enabled = false
+risk = "medium"
+rebuild_note = "可能重新触发安装/更新下载"
+tested_app_version = "claude-code/opencode"
+last_verified = "2026-12-26"
 
 [[rules]]
 id = "edge-cache"
 name = "Edge 浏览器缓存"
-description = "Service Worker / 代码 / HTTP 缓存。Edge 有窗口时跳过；只有后台进程时会自动结束后清理。"
+description = "Service Worker / 代码 / HTTP 缓存。Edge 有窗口时跳过；只有后台进程时可按选项结束后清理。"
 category = "browser"
 mode = "dir"
 paths = [
@@ -73,11 +86,15 @@ processes = ["msedge"]
 auto_close_background = true
 min_age_days = 0
 enabled = true
+risk = "low"
+rebuild_note = "页面首次加载可能略慢，缓存自动重建"
+tested_app_version = "Edge 159"
+last_verified = "2026-12-26"
 
 [[rules]]
 id = "firefox-cache"
 name = "Firefox 浏览器缓存"
-description = "各 Firefox 配置目录的 cache2。Firefox 有窗口时跳过；只有后台进程时会自动结束后清理。"
+description = "各 Firefox 配置目录的 cache2。Firefox 有窗口时跳过；只有后台进程时可按选项结束后清理。"
 category = "browser"
 mode = "dir"
 paths = ['%LOCALAPPDATA%\Mozilla\Firefox\Profiles\*\cache2']
@@ -86,6 +103,10 @@ processes = ["firefox"]
 auto_close_background = true
 min_age_days = 0
 enabled = true
+risk = "low"
+rebuild_note = "页面首次加载可能略慢，缓存自动重建"
+tested_app_version = "Firefox"
+last_verified = "2026-12-26"
 
 [[rules]]
 id = "playwright"
@@ -98,12 +119,16 @@ requires_admin = false
 processes = []
 auto_close_background = false
 min_age_days = 0
-enabled = true
+enabled = false
+risk = "high"
+rebuild_note = "需重新执行 npx playwright install，可能需要代理下载数百 MB"
+tested_app_version = "Playwright"
+last_verified = "2026-12-26"
 
 [[rules]]
 id = "temp"
 name = "临时文件"
-description = "用户和 Windows 临时目录的内容；正在占用的文件自动跳过。"
+description = "用户和 Windows 临时目录的内容（仅 1 天前）；正在占用的文件自动跳过。"
 category = "temp"
 mode = "contents"
 paths = [
@@ -113,8 +138,12 @@ paths = [
 requires_admin = false
 processes = []
 auto_close_background = false
-min_age_days = 0
+min_age_days = 1
 enabled = true
+risk = "low"
+rebuild_note = "临时文件由应用按需重建；1 天内的新文件会被跳过"
+tested_app_version = "Windows 11"
+last_verified = "2026-12-26"
 
 [[rules]]
 id = "wechat-logs"
@@ -127,12 +156,16 @@ requires_admin = false
 processes = []
 auto_close_background = false
 min_age_days = 0
-enabled = true
+enabled = false
+risk = "low"
+rebuild_note = "日志会继续产生；不影响聊天记录"
+tested_app_version = "WeChat 4.x"
+last_verified = "2026-12-26"
 
 [[rules]]
 id = "wps-addons"
 name = "WPS 插件缓存"
-description = "WPS 插件池与插件数据；WPS 会在下次启动时自动重新下载。有窗口时跳过，只有后台进程时自动结束。"
+description = "WPS 插件池与插件数据；WPS 会在下次启动时自动重新下载。有窗口时跳过，只有后台进程时可按选项结束。"
 category = "office"
 mode = "dir"
 paths = [
@@ -151,7 +184,11 @@ processes = [
 ]
 auto_close_background = true
 min_age_days = 0
-enabled = true
+enabled = false
+risk = "medium"
+rebuild_note = "下次启动 WPS 会重新下载插件"
+tested_app_version = "WPS"
+last_verified = "2026-12-26"
 
 [[rules]]
 id = "programdata"
@@ -170,4 +207,8 @@ processes = [
 ]
 auto_close_background = true
 min_age_days = 0
-enabled = true
+enabled = false
+risk = "medium"
+rebuild_note = "G HUB 会按需重建缓存；小米电脑管家可能需要重新检查更新"
+tested_app_version = "LGHUB/Timi"
+last_verified = "2026-12-26"

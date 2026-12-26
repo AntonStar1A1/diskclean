@@ -3,12 +3,13 @@ use std::collections::HashSet;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
-use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::Foundation::{GetLastError, HWND};
 use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::Shell::{IsUserAnAdmin, ShellExecuteW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible, MessageBoxW,
-    MB_ICONERROR, MB_OK, SW_HIDE, SW_SHOWNORMAL,
+    MB_ICONERROR, MB_ICONQUESTION, MB_OK, MB_YESNO, SW_HIDE, SW_SHOWNORMAL,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -26,6 +27,36 @@ pub fn wide(s: &str) -> Vec<u16> {
 
 pub fn is_admin() -> bool {
     unsafe { IsUserAnAdmin() != 0 }
+}
+
+/// System-critical processes that must never be terminated by a cleanup rule.
+pub fn is_critical_process(name: &str) -> bool {
+    let n = name.trim().to_ascii_lowercase();
+    let n = n.trim_end_matches(".exe");
+    matches!(
+        n,
+        "system"
+            | "idle"
+            | "registry"
+            | "smss"
+            | "csrss"
+            | "wininit"
+            | "services"
+            | "lsass"
+            | "winlogon"
+            | "svchost"
+            | "dwm"
+            | "explorer"
+            | "fontdrvhost"
+            | "spoolsv"
+            | "searchindexer"
+            | "sihost"
+            | "taskhostw"
+            | "runtimebroker"
+            | "ctfmon"
+            | "shellexperiencehost"
+            | "startmenuexperiencehost"
+    )
 }
 
 pub fn disk_info() -> DiskInfo {
@@ -167,4 +198,30 @@ pub fn message_box(title: &str, text: &str) {
             MB_OK | MB_ICONERROR,
         );
     }
+}
+
+pub fn message_box_yes_no(title: &str, text: &str) -> bool {
+    let title_w = wide(title);
+    let text_w = wide(text);
+    let r = unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text_w.as_ptr(),
+            title_w.as_ptr(),
+            MB_YESNO | MB_ICONQUESTION,
+        )
+    };
+    r == 6 // IDYES
+}
+
+/// Create a per-session single-instance mutex; returns false when another
+/// DiskClean GUI is already running in the same session.
+pub fn acquire_single_instance() -> bool {
+    let name_w = wide("Local\\DiskCleanGUI");
+    let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name_w.as_ptr()) };
+    if handle.is_null() {
+        return true;
+    }
+    let err = unsafe { GetLastError() };
+    err != 183 // ERROR_ALREADY_EXISTS
 }

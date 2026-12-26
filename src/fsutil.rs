@@ -27,6 +27,8 @@ pub struct DelStats {
     pub freed_bytes: u64,
     pub deleted_files: u64,
     pub skipped_files: u64,
+    pub skipped_protected: u64,
+    pub errors_truncated: u64,
     pub errors: Vec<String>,
 }
 
@@ -34,6 +36,8 @@ impl DelStats {
     pub fn error(&mut self, msg: String) {
         if self.errors.len() < 30 {
             self.errors.push(msg);
+        } else {
+            self.errors_truncated += 1;
         }
     }
 }
@@ -662,6 +666,7 @@ pub fn is_old_enough(newest: Option<SystemTime>, min_age_days: u64) -> bool {
 
 pub fn delete_entry(path: &Path, stats: &mut DelStats) {
     if let Some(reason) = is_protected(path) {
+        stats.skipped_protected += 1;
         stats.error(format!("{}: {reason}", path.display()));
         return;
     }

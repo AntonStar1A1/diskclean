@@ -1,28 +1,31 @@
 # 安全模型与保护清单
 
-DiskClean 的目标是“默认安全地清理缓存”，但清理操作本身是永久删除。本文记录程序实际执行的保护规则，方便用户审查和开发者修改。
+DiskClean 是规则驱动的永久删除工具。本文记录当前实现实际执行的保护与边界，便于用户审查和开发者修改。
 
 ## 删除语义
 
 - `dir` 删除匹配到的目录/文件**本身**及目录内容（递归删除）。
 - `contents` 删除匹配目录的**直接子项**（递归删除子目录），保留目录本身。
-- `files` 删除匹配到的文件。
+- `files` 只删除匹配到的文件；**删除入口再次校验必须是文件**，名为 `*.xlog` 的目录不会按 files 模式被递归删除。
 - 删除使用 `std::fs::remove_file` / `remove_dir`，**不进入回收站，不可恢复**。
-- `min_age_days` 按目标（或 `contents` 的每个直接子项）的最新修改时间判断；`rules.toml` 中无时间戳时视为足够旧。
-- 删除失败的文件记录到 `errors`（每条规则最多 30 条）、计入 `skipped_files`；不会中断其他文件或规则。
-- `freed_bytes` 是成功删除文件的逻辑长度之和，不是 NTFS 分配大小；同一次清理的汇总也只统计成功删除的文件。
+- `min_age_days` 按目标（或 `contents` 的直接子项）的最新修改时间判断；`rules.toml` 中无时间戳时视为足够旧。
+- 删除失败的文件记录到 `errors`（每条规则最多保留 30 条，其余计入 `errors_truncated`）；不会中断其他文件或规则。
+- `freed_bytes` 是成功删除文件的逻辑长度之和，不是 NTFS 分配大小；清理后的 `remaining_bytes` 是重新扫描结果，`disk_free_delta_bytes` 是磁盘可用空间变化（可能受其他进程影响）。
 
 ## 保护路径（运行时强制）
 
 `is_protected` 在扫描和删除时都会检查；删除递归时每个文件/目录都会再次检查。保护采用“根目录 + 允许例外”的模式：位于受保护根之下的一切路径都受保护，除非路径本身或其祖先匹配 `allow` 列表。
 
-路径会先经过规范化检查：只接受盘符绝对路径（如 `C:\...`），拒绝 UNC/设备路径（`\\?\`、`\\.\`、`\\host\share`）、相对路径、`.`/`..` 段、以点或空格结尾的段；随后用 Win32 `GetFullPathNameW` + `GetLongPathNameW` 解析长路径/8.3 短名后再匹配保护清单。规则在 `rules add` / `rules validate` 阶段也会做同样的路径校验，指向受保护路径或危险形式的规则会被拒绝。
+### 路径规范化
+
+只接受盘符绝对路径（如 `C:\...`），拒绝：UNC/设备路径（`\\?\`、`\\.\`、`\\host\share`）、相对路径、`.`/`..` 段、以点或空格结尾的路径段。保护匹配前用 Win32 `GetFullPathNameW` + `GetLongPathNameW` 解析长路径/8.3 短名；规则在 `rules add` / `rules validate` 阶段也执行同样的路径与保护校验，危险或受保护规则会被拒绝。
 
 ### 精确根目录
 
 以下目录**本身**永远不会被删除：
 
 - 任何磁盘根目录（如 `C:\`）
+- `C:\Users`
 - `%USERPROFILE%`
 - `%LOCALAPPDATA%`
 - `%APPDATA%`
@@ -33,9 +36,12 @@ DiskClean 的目标是“默认安全地清理缓存”，但清理操作本身�
 
 | 受保护根 | 允许删除的例外（`allow` 模式） |
 | --- | --- |
+| `%LOCALAPPDATA%\Programs` | `%LOCALAPPDATA%\Programs\.@*-aidesktop.ready-*` |
 | `C:\Users` | `%USERPROFILE%\AppData`、`%USERPROFILE%\.npm` |
 | `%USERPROFILE%` | `%USERPROFILE%\AppData`、`%USERPROFILE%\.npm` |
-| `%LOCALAPPDATA%\Programs` | `%LOCALAPPDATA%\Programs\.@*-aidesktop.ready-*` |
+| `%APPDATA%\npm` | `%APPDATA%\npm\node_modules\@anthropic-ai\.claude-code-*` |
+| `%APPDATA%\Tencent` | `%APPDATA%\Tencent\xwechat\log\*.xlog` |
+| `%APPDATA%\kingsoft` | `%APPDATA%\kingsoft\wps\addons\pool`、`%APPDATA%\kingsoft\wps\addons\data` |
 | `%APPDATA%\Microsoft` | 无 |
 | `%APPDATA%\Mozilla` | 无 |
 | `%APPDATA%\Code` | 无 |
@@ -44,9 +50,6 @@ DiskClean 的目标是“默认安全地清理缓存”，但清理操作本身�
 | `%LOCALAPPDATA%\Packages` | 无 |
 | `%LOCALAPPDATA%\Microsoft\Windows` | 无 |
 | `C:\Users\Public` | 无 |
-| `%APPDATA%\npm` | `%APPDATA%\npm\node_modules\@anthropic-ai\.claude-code-*` |
-| `%APPDATA%\Tencent` | `%APPDATA%\Tencent\xwechat\log\*.xlog` |
-| `%APPDATA%\kingsoft` | `%APPDATA%\kingsoft\wps\addons\pool`、`%APPDATA%\kingsoft\wps\addons\data` |
 | `C:\ProgramData\LGHUB` | `C:\ProgramData\LGHUB\cache` |
 | `C:\ProgramData\Timi Personal Computing` | `C:\ProgramData\Timi Personal Computing\Update` |
 | `C:\ProgramData\Adobe` | 无 |
@@ -74,58 +77,60 @@ DiskClean 的目标是“默认安全地清理缓存”，但清理操作本身�
 | `%USERPROFILE%\.m2` | 无 |
 | `%USERPROFILE%\.gradle` | 无 |
 
-注意：`allow` 模式本身也意味着该路径及其子路径允许；例如默认 `temp` 规则用 `contents` 模式保留 `C:\Windows\Temp` 目录，只清理内部内容；Edge 的 4 个缓存目录则由 `dir` 规则删除目录本身。
+说明：`C:\Users` 只允许当前用户的 `AppData` 与 `.npm`；其他用户目录、`Projects`、Chrome/Chromium 配置、`Packages` 等默认受保护。`allow` 模式也覆盖其子路径；默认 `temp` 规则用 `contents` 保留 `C:\Windows\Temp` 目录本身。
 
 ## 符号链接 / 联接点
 
 - 扫描体积（`inspect_path`）遇到 reparse point 直接跳过，不进入、不统计。
 - 通配符展开时不会从 reparse point 目录继续枚举。
-- 规则顶层目标本身是 reparse point 时，扫描标为 `skipped_link`，清理直接跳过，不会删除链接目标。
-- 递归删除目录内容时遇到 reparse point 子项：只删除链接/联接点**本身**（`remove_dir`/`remove_file`），不会进入或删除其指向的目标。
+- 规则顶层目标本身是 reparse point 时，扫描标为 `skipped_link`，清理直接跳过，不删除链接目标。
+- 递归删除目录内容时遇到 reparse point 子项：只删除链接/联接点**本身**，不进入或删除其指向的目标。
+- 已知限制：路径检查与删除之间仍存在 TOCTOU 竞态窗口（尚未改成全程 Win32 句柄级删除）；不要在清理期间修改目标目录结构。
 
 ## 进程处理
 
-- `processes` 用 `tasklist` 读取进程名，`has_window` 通过 `EnumWindows` + 可见性 + 非空标题判断。
-- 规则相关进程有可见窗口：扫描 `needs_close`、清理跳过该规则并提示，不会自动关闭用户正在使用的程序。
-- 只有后台进程（无可见窗口）且 `auto_close_background=true`：`taskkill /F /PID` 结束后等待 1.2 秒，再检查一次；仍存在则跳过该规则。
-- 无 `auto_close_background`：有进程就跳过该规则。
-- 进程名比较忽略大小写，并去掉规则中的 `.exe` 后缀。
+- `processes` 用 `tasklist` 读取进程名，`has_window` 通过 `EnumWindows` + 可见性 + 非空标题判断；每执行一条规则前会重新获取进程快照。
+- 规则相关进程有可见窗口：扫描 `needs_close`、清理跳过并提示。
+- 只有无可见窗口进程、界面勾选“自动结束后台进程”或 CLI `--auto-close`、且规则 `auto_close_background=true` 时，才会 `taskkill /F /PID` 结束并等 1.2 秒复查；默认不自动结束。
+- 关键系统进程硬黑名单（`system`、`csrss`、`wininit`、`services`、`lsass`、`winlogon`、`svchost`、`explorer`、`dwm` 等）：规则不能引用，运行时也会跳过，绝不结束。
+- 非管理员进程执行 `requires_admin` 规则时跳过并报告 `needs_admin` / `skipped_needs_admin`。
 
 ## 管理员（UAC）
 
-- GUI 启动时若自身不是管理员，会调用 `ShellExecuteW("runas")` 重新启动自己并带 `--elevated`；UAC 取消或启动失败时弹错误提示。
-- CLI 在选中规则 `requires_admin=true` 且当前不是管理员、且没有 `--no-elevate` 时，会写临时请求/结果文件并通过 UAC 启动 `__elevated-clean` 子命令；父进程等待结果（最长 900 秒），然后把结果 JSON 原样输出。
-- 非管理员进程执行 `requires_admin` 规则时跳过并报告 `needs_admin` / `skipped_needs_admin`。
-- 提权后的进程仍然受保护清单约束；规则本身不因提权而绕过保护。
+- GUI 启动时若自身不是管理员，会调用 `ShellExecuteW("runas")` 重新启动自己并带 `--elevated`；UAC 取消时可选择以非管理员模式继续（管理员规则跳过）。
+- CLI 在选中规则 `requires_admin=true` 且当前不是管理员、且没有 `--no-elevate` 时，写临时请求/结果文件（含 nonce），通过 UAC 启动隐藏的 `__elevated-clean` 子命令；父进程等待结果（最长 900 秒），校验 nonce 和 `ok`，失败返回退出码 6/7。
+- 提权后的进程仍受保护清单约束；规则本身不因提权而绕过保护。
+
+## 计划、日志与规则备份
+
+- `scan --plan` 生成 10 分钟有效的计划（规则文件哈希 + 目标摘要）；`clean --plan` 在清理前重新校验，过期/规则变化/目标变化会拒绝执行（退出码 9）。计划不能替代执行时保护检查。
+- 清理日志写入 `logs/clean-YYYYMMDD-HHMMSS-mmm-pid.json`，默认保留最近 20 份；`clean --no-log` 可禁用。日志包含删除/失败的路径文本，分享前请脱敏。
+- 规则修改前自动备份为 `rules.toml.bak-<时间>`；`rules export`/`rules import` 用于迁移；`rules reset --force` 会覆盖为默认规则但保留备份。
+- `DISKCLEAN_RULES` / `DISKCLEAN_LOG_DIR` 可被环境变量覆盖，运行前请确认来源可信。
 
 ## 扫描/清理统计要点
 
-- 大小使用 `metadata.len()`（逻辑长度），不是 NTFS 分配块大小；硬链接会被重复计数（尚未做 inode 去重）。
-- `scan` 中 `total_files` 是所有规则文件数之和；`total_reclaimable_bytes` 只汇总 `status == "ok"` 的规则，`needs_admin` / `needs_close` 的规则仍计入 `total_bytes` 但不计入可立即清理量。
-- `scan` 不会修改文件；`clean` 才执行删除。
-- 日志写失败不会导致清理失败，但 `log_path` 会为 `null`。
-- 错误列表每条规则最多保留 30 条；占用文件导致无法删除的目录会被保留，不会产生单独的目录跳过字段。
+- 大小使用 `metadata.len()`（逻辑长度），不是 NTFS 分配块大小；硬链接可能重复计数。
+- `scan` 中 `total_files` 是所有规则文件数之和；`total_reclaimable_bytes` 只汇总 `status == "ok"` 的规则。
+- `scan`/`clean` 的 `ok` 在出现 `partial`/`error` 规则时为 `false`（`has_errors:true`）；`needs_admin`/`needs_close` 属预期跳过，不视为 error。
+- 规则目标重叠会在 `RuleScan.overlaps_with` 标出；总字节仍按规则累加（未跨规则去重）。
+- 清理报告给出 `freed_bytes`、`disk_free_delta_bytes`、`remaining_bytes`/`remaining_files` 三项对账；差额可能来自簇对齐、压缩/稀疏、硬链接或其他进程。
 
 ## 候选发现的保护判断
 
-- `suggest` / `scan --suggest` 中 `protected=true` 表示：候选路径本身/其祖先命中保护根，或候选内部包含保护根（`contains_protected`）。这类候选不生成 `suggested_rule`。
-- 即使 `protected=false`，草稿规则也必须在新增前由人工/AI 复核；自动生成的 `mode` 只是启发式。
+- `suggest` / `scan --suggest` 中 `protected=true`：候选本身/祖先命中保护根，或候选内部包含保护根（`contains_protected`）；不生成 `suggested_rule`。
+- 即使 `protected=false`，草稿也需人工/AI 复核；自动 `mode` 只是启发式，草稿默认 `enabled=false`。
 
 ## 测试与审查
 
-现有单元测试（`cargo test`）覆盖：
+当前单元测试（`cargo test --lib`，7 个）覆盖：通配符、环境变量/模式、路径别名（`..`/尾点/设备路径/UNC/相对路径）、用户目录与浏览器配置保护、Files 模式目录陷阱、字节格式化。
 
-- 通配符匹配（`*-updater`、`.claude-code-*`、`cache?`）
-- 环境变量展开与路径模式匹配
-- 保护判断（`C:\Windows\System32` / `WinSxS` 受保护；`C:\Windows\Temp\foo.tmp` 允许；`%APPDATA%\npm` 下 `.claude-code-*` 允许但正式目录受保护）
-- 字节格式化
+修改保护清单或删除逻辑时，必须同步更新本文件、`docs/RULES.md` 和相关测试，并在临时目录做沙盒验证；不要对真实个人目录测试删除。CI 见 `.github/workflows/ci.yml`。
 
-修改保护清单或删除逻辑时，必须同步更新本文件、`docs/RULES.md` 和相关测试，并在真实清理前用临时目录做沙盒验证。
+## 已知限制与非目标
 
-## 已知限制
-
-- 仅支持 Windows x64。
-- 不做文件内容识别或哈希校验；“可清理”基于规则和路径，不是对数据价值的判断。
-- 不自动恢复、不进回收站。
-- 管理员 UAC 等待超时为 900 秒；取消 UAC 会返回错误。
-- GUI 启动后不热重载 `rules.toml`；规则修改后需重启 GUI 或使用 CLI。
+- 仅支持 Windows x64；不做文件内容识别/哈希校验；“可清理”基于规则和路径。
+- 不自动恢复、不进回收站；GUI 确认窗口和 CLI `--yes` 是防误操作保护，不是备份。
+- TOCTOU 竞态窗口尚未完全消除（见上）。
+- 不做注册表清理、驱动清理、卸载器、隐私擦除、文件粉碎；不扩展规则到聊天记录、文档备份、离线下载。
+- 无自动更新；更新请到 GitHub Releases 手动下载；不联网、不发送遥测。

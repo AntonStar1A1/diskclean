@@ -1,6 +1,6 @@
 # 规则参考（rules.toml）
 
-DiskClean 的所有删除行为都由 `rules.toml` 中的规则驱动。规则文件默认与程序同目录，可用 `DISKCLEAN_RULES` 覆盖；文件缺失时程序会写入内置的 10 条默认规则，解析失败时不会自动覆盖原文件。
+DiskClean 的所有删除行为由 `rules.toml` 驱动。默认与程序同目录，可用 `DISKCLEAN_RULES` 覆盖；文件缺失时程序会写入内置 10 条默认规则，解析失败不会覆盖原文件。修改/写入规则前会自动备份旧文件为 `rules.toml.bak-<时间>`。
 
 ## 文件结构
 
@@ -19,93 +19,78 @@ processes = []
 auto_close_background = false
 min_age_days = 0
 enabled = true
+risk = "low"
+rebuild_note = "下次 npm install/npx 会重新下载所需包"
+tested_app_version = "npm"
+last_verified = "2026-12-26"
 ```
 
-顶层字段：
-
-| 字段 | 类型 | 默认 | 说明 |
-| --- | --- | --- | --- |
-| `version` | 整数 | `1` | 规则文件版本；当前代码默认 1 |
-| `rules` | 规则数组 | `[]`（新建时用内置默认 10 条） | 规则列表 |
-
-规则字段（**未知字段会被拒绝**，解析严格要求字段名）：
+顶层字段：`version`（默认 1）、`rules`（规则数组）。
 
 | 字段 | 类型 | 必需/默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | 字符串 | 必需 | ASCII 字母/数字/`-`/`_`/`.`，大小写不敏感唯一 |
 | `name` | 字符串 | 必需 | 界面显示名称 |
-| `description` | 字符串 | 默认 `""` | 界面和说明用 |
-| `category` | 字符串 | 默认 `""` | 分类标签（如 `browser`、`updater`） |
-| `mode` | 枚举 | 必需 | `dir`、`contents`、`files` |
-| `paths` | 字符串数组 | 必需，不能为空 | 支持 `%ENV%` 和 `*` / `?` 的绝对路径模式 |
-| `requires_admin` | 布尔 | 默认 `false` | 需要提权才能清理 |
-| `processes` | 字符串数组 | 默认 `[]` | 进程名（不带 `.exe`，小写） |
-| `auto_close_background` | 布尔 | 默认 `false` | 仅有后台进程时是否自动结束后清理 |
-| `min_age_days` | 非负整数 | 默认 `0` | 目标最新修改时间至少多少天前；`0` 表示不限 |
-| `enabled` | 布尔 | 默认 `true` | GUI 默认勾选；`clean --all` 是否包含 |
+| `description` | 字符串 | 默认 `""` | 界面说明 |
+| `category` | 字符串 | 默认 `""` | 分类（browser/updater/…） |
+| `mode` | 枚举 | 必需 | `dir` / `contents` / `files` |
+| `paths` | 字符串数组 | 必需 | 盘符绝对路径模式，`%ENV%` 与单级 `*`/`?` |
+| `requires_admin` | 布尔 | 默认 `false` | 需要提权 |
+| `processes` | 字符串数组 | 默认 `[]` | 进程名（小写、不带 `.exe`）；关键系统进程禁止写入 |
+| `auto_close_background` | 布尔 | 默认 `false` | 仅后台进程时允许结束；仍需界面勾选/CLI `--auto-close` |
+| `min_age_days` | 非负整数 | 默认 `0` | 最新修改时间至少 N 天前；`0` 不限 |
+| `enabled` | 布尔 | 默认 `true` | GUI 默认勾选，且 `clean --all` 包含 |
+| `risk` | 字符串 | 默认 `""` | `low`/`medium`/`high`，信息性元数据，GUI 显示 |
+| `rebuild_note` | 字符串 | 默认 `""` | 删除后影响/重建说明 |
+| `tested_app_version` | 字符串 | 默认 `""` | 验证时的软件版本（信息性） |
+| `last_verified` | 字符串 | 默认 `""` | 最近验证日期（信息性） |
+
+规则文件严格解析：未知字段会报错。
 
 ## mode 语义
 
 | mode | 删除对象 |
 | --- | --- |
-| `dir` | 删除匹配到的目录/文件**本身** |
-| `contents` | 删除匹配目录里的**内容**，保留目录本身 |
-| `files` | 删除匹配到的**文件**（通常路径最后一段带 `*.xlog` 等通配符） |
+| `dir` | 删除匹配到的目录/文件本身 |
+| `contents` | 删除匹配目录里的内容，保留目录 |
+| `files` | 删除匹配到的文件（目标必须是文件，同名目录不会被递归删除） |
 
-`files` 目标必须是文件；`contents` 目标必须是目录；`dir` 可以匹配目录或单个文件。对 `contents` 而言，`min_age_days` 按每个直接子项判断；对 `dir` / `files` 按目标自身判断。
+`min_age_days`：`dir`/`files` 按目标自身最新 mtime；`contents` 按每个直接子项判断。
 
-## 路径匹配
+## 路径匹配与校验
 
-- 路径必须是绝对路径（如 `C:\...`），支持 `%LOCALAPPDATA%`、`%APPDATA%`、`%USERPROFILE%`、`%PROGRAMDATA%`、`%TEMP%` 等环境变量；变量不存在时该规则展开失败（状态 `error`）。
-- 支持单级通配符：`*` 匹配任意字符序列、`?` 匹配单个字符；**不会跨路径分隔符**，大小写不敏感。
-- 字面路径（无通配符）不存在时扫描仍会列出该目标（`exists=false`、状态 `missing`）；通配符模式只返回已存在的匹配。
-- 展开通配符时不会进入符号链接/联接点。
-- 匹配不递归展开：要处理一个目录内部，请用 `contents` 或匹配明确的子项。
+- 必须是盘符绝对路径（如 `C:\...`）；支持 `%LOCALAPPDATA%`、`%APPDATA%`、`%USERPROFILE%`、`%PROGRAMDATA%`、`%TEMP%` 等环境变量；缺失环境变量会让规则展开失败（状态 `error`）。
+- 支持单级通配符 `*` 和 `?`（不跨 `\`，大小写不敏感）。
+- 拒绝 UNC/设备路径（`\\?\`、`\\.\`、`\\host\share`）、相对路径、`.`/`..` 段、以点或空格结尾的路径段；规则不能指向受保护路径。
+- 字面路径不存在时扫描会列出 `missing`；通配符模式只返回已存在匹配；展开通配符时不进入 reparse point。
 
-示例：
+## 进程、年龄、管理员
 
-```toml
-paths = ["%LOCALAPPDATA%\\*-updater"]                      # 所有 xxx-updater 目录
-paths = ["%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles\\*\\cache2"]
-paths = ["%APPDATA%\\Tencent\\xwechat\\log\\*.xlog"]       # 配合 mode = "files"
-```
-
-## 进程、年龄与管理员
-
-- `processes`：例如 `["msedge"]`。清理时如果这些进程存在：
-  - 有可见窗口：跳过该规则（扫描状态 `needs_close`）。
-  - 仅有后台进程且 `auto_close_background=true`：自动 `taskkill /F` 结束后等待约 1.2 秒，复查后继续。
-  - 否则跳过该规则。
-- `min_age_days`：用目标及其内容的**最新**修改时间判断；没有时间戳时视为足够旧。`install-staging` 使用 `1`，避免误删正在进行的安装。
-- `requires_admin`：非管理员时扫描状态 `needs_admin`；清理时跳过（`skipped_needs_admin`）。GUI 启动时自动提权；CLI 在选中管理员规则时自动走 UAC（除非 `--no-elevate`）。
-
-## 保护规则
-
-规则命中并不代表一定能删：每个待删路径都会再次经过保护检查（详见 [SAFETY.md](SAFETY.md)）。受保护路径会被拒绝并记入 `errors`；如果目标内部含受保护子路径，也会跳过这些子路径。
+- `processes` 匹配时：有可见窗口 → 跳过（`needs_close`）；仅有后台进程且界面勾选“自动结束后台进程”/CLI `--auto-close`/规则 `auto_close_background=true` → 使用 `taskkill /F` 结束后等 1.2 秒复查；否则跳过。
+- 关键系统进程（`csrss`、`wininit`、`services`、`lsass`、`winlogon`、`svchost`、`explorer` 等）永远不允许被规则引用或结束。
+- `requires_admin`：非管理员时扫描 `needs_admin`、清理 `skipped_needs_admin`；GUI 启动提权；CLI 在选中时自动 UAC（除非 `--no-elevate`）。
+- `enabled`：GUI 默认勾选状态；`clean --all` 只包含 `enabled=true`。**默认只有 npm-cache、temp、edge-cache、firefox-cache 为 true**；其余 6 条默认关闭，需要用户显式勾选或 `--rule`。
 
 ## 内置 10 条默认规则
 
-| ID | 名称 | 模式 | 管理员 | 进程 | 年龄 | 路径 |
-| --- | --- | --- | --- | --- | --- | --- |
-| `npm-cache` | npm 缓存 | `dir` | 否 | — | 0 | `%LOCALAPPDATA%\npm-cache`、`%USERPROFILE%\.npm` |
-| `electron-updater` | Electron 更新器安装包缓存 | `dir` | 否 | — | 0 | `%LOCALAPPDATA%\*-updater` |
-| `install-staging` | 安装更新残留 | `dir` | 否 | — | 1 | `%LOCALAPPDATA%\Programs\.@*-aidesktop.ready-*`、`%APPDATA%\npm\node_modules\@anthropic-ai\.claude-code-*` |
-| `edge-cache` | Edge 浏览器缓存 | `dir` | 否 | `msedge`（可自动结束后台） | 0 | `%LOCALAPPDATA%\Microsoft\Edge\User Data\Default\Service Worker\CacheStorage`、`...\Service Worker\ScriptCache`、`...\Code Cache`、`...\Cache` |
-| `firefox-cache` | Firefox 浏览器缓存 | `dir` | 否 | `firefox`（可自动结束后台） | 0 | `%LOCALAPPDATA%\Mozilla\Firefox\Profiles\*\cache2` |
-| `playwright` | Playwright 浏览器内核 | `dir` | 否 | — | 0 | `%LOCALAPPDATA%\ms-playwright` |
-| `temp` | 临时文件 | `contents` | 否 | — | 0 | `%LOCALAPPDATA%\Temp`、`C:\Windows\Temp` |
-| `wechat-logs` | 微信旧日志 | `files` | 否 | — | 0 | `%APPDATA%\Tencent\xwechat\log\*.xlog` |
-| `wps-addons` | WPS 插件缓存 | `dir` | 否 | `wps`、`wpscloudsvr`、`wpscenter`、`et`、`wpp`、`wpspdf`、`ksolaunch`（可自动结束后台） | 0 | `%APPDATA%\kingsoft\wps\addons\pool`、`...\data` |
-| `programdata` | G HUB 缓存与小米电脑管家旧更新包 | `contents` | 是 | `lghub`、`lghub_updater`（可自动结束后台） | 0 | `C:\ProgramData\LGHUB\cache`、`C:\ProgramData\Timi Personal Computing\Update` |
+| ID | 名称 | 模式 | 默认勾选 | 风险 | 管理员 | 年龄 | 路径 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `npm-cache` | npm 缓存 | `dir` | ✅ | low | 否 | 0 | `%LOCALAPPDATA%\npm-cache`、`%USERPROFILE%\.npm` |
+| `electron-updater` | Electron 更新器安装包缓存 | `dir` | ❌ | medium | 否 | 1 | `%LOCALAPPDATA%\*-updater` |
+| `install-staging` | 安装更新残留 | `dir` | ❌ | medium | 否 | 1 | `%LOCALAPPDATA%\Programs\.@*-aidesktop.ready-*`、`%APPDATA%\npm\node_modules\@anthropic-ai\.claude-code-*` |
+| `edge-cache` | Edge 浏览器缓存 | `dir` | ✅ | low | 否 | 0 | `%LOCALAPPDATA%\Microsoft\Edge\User Data\Default\...` 4 个缓存目录 |
+| `firefox-cache` | Firefox 浏览器缓存 | `dir` | ✅ | low | 否 | 0 | `%LOCALAPPDATA%\Mozilla\Firefox\Profiles\*\cache2` |
+| `playwright` | Playwright 浏览器内核 | `dir` | ❌ | high | 否 | 0 | `%LOCALAPPDATA%\ms-playwright` |
+| `temp` | 临时文件 | `contents` | ✅ | low | 否 | 1 | `%LOCALAPPDATA%\Temp`、`C:\Windows\Temp` |
+| `wechat-logs` | 微信旧日志 | `files` | ❌ | low | 否 | 0 | `%APPDATA%\Tencent\xwechat\log\*.xlog` |
+| `wps-addons` | WPS 插件缓存 | `dir` | ❌ | medium | 否 | 0 | `%APPDATA%\kingsoft\wps\addons\pool`、`...\data` |
+| `programdata` | G HUB 缓存与小米电脑管家旧更新包 | `contents` | ❌ | medium | 是 | 0 | `C:\ProgramData\LGHUB\cache`、`C:\ProgramData\Timi Personal Computing\Update` |
 
-清理效果提示：`electron-updater` 删除后下次更新会重新下载；`playwright` 删除后需要 `npx playwright install`；`wps-addons` 下次启动 WPS 会重新下载插件；`wechat-logs` 只删除 `.xlog`，不会关闭微信也不会碰聊天记录。
+默认勾选的安全子集（npm、temp、Edge、Firefox）来自建议：降低首次启动“全选 + 永久删除”的信任门槛。Playwright、WPS、ProgramData 等默认不勾，需用户确认后使用。
 
 ## 新增 / 修改规则
 
-### 通过 CLI
-
 ```powershell
-# rule.json 示例（注意 mode 要匹配目标）
 @'
 {
   "id": "my-app-cache",
@@ -117,8 +102,12 @@ paths = ["%APPDATA%\\Tencent\\xwechat\\log\\*.xlog"]       # 配合 mode = "file
   "requires_admin": false,
   "processes": ["myapp"],
   "auto_close_background": false,
-  "min_age_days": 0,
-  "enabled": true
+  "min_age_days": 1,
+  "enabled": false,
+  "risk": "medium",
+  "rebuild_note": "按需重新生成",
+  "tested_app_version": "",
+  "last_verified": ""
 }
 '@ | Set-Content my-rule.json -Encoding UTF8
 .\diskclean-cli.exe rules add --file my-rule.json --replace --json
@@ -126,31 +115,14 @@ paths = ["%APPDATA%\\Tencent\\xwechat\\log\\*.xlog"]       # 配合 mode = "file
 .\diskclean-cli.exe scan --rule my-app-cache --json
 ```
 
-### 根据 suggest 候选新增
+`suggest`/`scan --suggest` 的 `suggested_rule` 草稿默认 `enabled=false`、`risk="medium"`；写入前必须复核 `protected`、`covered_by`、`mode`、`processes`、`min_age_days`。
 
-`suggest` / `scan --suggest` 返回的每个候选包含 `suggested_rule` 草稿。审查后可通过 `rules add --file` 提交：
+### 备份、导出与导入
 
-1. `protected=true` 的候选直接忽略，不要为它创建规则。
-2. 检查 `covered_by`：已被现有规则覆盖时通常不需要新增。
-3. 检查 `mode`：草稿只按名称猜测（名字含 `cache/log/temp/tmp` 的目录用 `contents`，其他目录用 `dir`，文件用 `files`），**必须人工确认**。
-4. 对需要关闭的应用补充 `processes`；对更新/安装残留可设置 `min_age_days: 1`；对不确定的数据不要启用（`enabled: false`）。
-5. 写入后执行 `rules validate` 和 `scan --rule ID`，确认大小和状态合理后再交给用户决定是否清理。
+- `rules add/remove/reset/import` 写文件前自动复制旧规则为 `rules.toml.bak-<时间>`，返回 `backup_path`。
+- `diskclean-cli rules export --file rules-export.toml --json` 导出当前规则。
+- `diskclean-cli rules import --file rules-export.toml --replace --json` 导入（支持 TOML/JSON）。
 
-### 手动编辑
+### 校验（rules validate / load）
 
-直接编辑 `rules.toml` 后，重启 GUI 或下次调用 CLI 即可生效；可用 `rules validate --json` 检查格式，`rules reset --force` 可恢复默认规则（会覆盖当前规则文件）。
-
-## 校验规则（rules validate / load）
-
-`load_rules` 和 `rules validate` 会检查：
-
-- 顶层和规则对象不允许未知字段；
-- 规则的 `id` 非空且符合字符集；
-- `id` 不重复（大小写不敏感）；
-- `name` 非空；
-- `paths` 非空且无空字符串；
-- 每条路径必须是盘符绝对路径（如 `C:\...`），拒绝 UNC/设备路径（`\\?\`、`\\.\`、`\\host\share`）、相对路径、`.`/`..` 段以及以点或空格结尾的路径段；
-- 路径模式（展开环境变量后）不能指向受保护路径（如 `C:\Windows`、`C:\Users\Public`、`%USERPROFILE%\Projects`、浏览器配置等）；
-- `processes` 无空字符串。
-
-`rules validate` 不实际遍历磁盘；通配符路径的每个运行时匹配仍会在扫描/清理时再次检查保护。`rules list` 和 `rules validate` 默认只读，规则文件不存在时报错；`rules validate --init` 可显式创建默认规则文件。
+`load_rules`/`rules validate` 检查：未知字段、id 字符集/唯一、name 非空、paths 非空、路径必须是盘符绝对路径且非 UNC/设备/`..`/尾点、展开环境变量后不能指向受保护路径、processes 非空且非关键系统进程。通配符路径的每个运行时匹配仍会在扫描/清理时检查保护；`rules validate` 不实际遍历磁盘（只检查路径模式和受保护语义）。`rules list`/`validate` 默认只读，`rules validate --init` 才创建默认规则。

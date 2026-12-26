@@ -18,102 +18,99 @@
         │ winutil             │
         └─────────┬───────────┘
                   │
-      ┌───────────┼────────────┐
-      ▼           ▼            ▼
-  rules.toml   logs/*.json   Windows APIs
+      ┌───────────┼────────────┬──────────────┐
+      ▼           ▼            ▼              ▼
+  rules.toml   logs/*.json   logs/plans/    Windows APIs
+               (+ .bak 备份)   (<plan>.json)
 ```
 
 两个二进制共享 `src/lib.rs` 中的实现：
 
-- **`diskclean.exe`**：`src/main.rs` 中是 eframe/egui 界面；启动时自动请求管理员权限（除非 `--no-elevate`），自动扫描，勾选规则，一键清理。
-- **`diskclean-cli.exe`**：`src/cli.rs` 是给脚本/AI 的命令行入口；所有主要命令都支持 `--json`；选中需要管理员的规则时会自动通过 `runas` 启动隐藏的 `__elevated-clean` 子命令并等待结果。
+- **`diskclean.exe`**（`src/main.rs`）：eframe/egui 界面；启动自动请求管理员权限（可拒绝后以非管理员继续），单实例互斥；默认安全勾选，中文状态、目标路径预览、清理确认框、显式自动结束后台进程选项、UAC 退路、版本/关于、规则错误恢复。
+- **`diskclean-cli.exe`**（`src/cli.rs`）：脚本/AI 入口；schema v2 JSON 信封、统一错误对象/退出码、计划令牌、UAC 提权 nonce、规则备份/导入导出。
 
 ## 模块职责
 
 | 文件 | 职责 |
 | --- | --- |
-| `src/model.rs` | 所有数据结构（`Rule`、`RuleFile`、`ScanReport`、`CleanReport`、`SuggestReport` 等）、枚举、`format_bytes`；定义 JSON 契约（`SCHEMA_VERSION = 1`） |
-| `src/rules.rs` | 默认 10 条规则、`rules_path()`、`load_rules`/`save_rules`、校验、`upsert_rule`；规则文件注释头 |
-| `src/fsutil.rs` | 环境变量展开、通配符匹配、路径展开、保护清单 `protect_specs`、`is_protected`/`contains_protected`、体积统计 `inspect_path`、删除 `delete_entry`/`delete_for_mode` |
-| `src/scan.rs` | 并行扫描规则（`rayon`）、单规则/单目标状态判断、进程状态、`ScanReport` 组装、人类可读输出 |
-| `src/clean.rs` | 清理主流程（进程检查/结束、年龄限制、保护检查、按 mode 删除）、`CleanReport`、JSON 日志写入 |
-| `src/suggest.rs` | 候选目录发现（`%LOCALAPPDATA%`/`%APPDATA%`/`%PROGRAMDATA%` 直接子项，或 `--path`）、关键词/体积筛选、规则草稿生成 |
-| `src/winutil.rs` | Win32 封装：管理员检测（`IsUserAnAdmin`）、`ShellExecuteW("runas")`、`GetDiskFreeSpaceExW`、`tasklist`/`taskkill`、可见窗口判断、消息框 |
-| `src/main.rs` | egui 界面、后台线程通道（扫描/清理不阻塞 UI）、中文字体加载、结果展示 |
-| `src/cli.rs` | 参数解析、各子命令、JSON/文本输出、UAC 提权请求-结果文件协议 |
+| `src/model.rs` | 数据结构（`Rule`、`RuleFile`、`ScanReport`、`CleanReport`、`SuggestReport`、`PlanInfo`、`ErrorInfo`）、`SCHEMA_VERSION = 2`、RFC3339 时间、请求 ID、FNV 哈希、`format_bytes` |
+| `src/rules.rs` | 默认 10 条规则（默认只启用 4 条低风险规则 + 风险/重建/验证元数据）、`rules_path`/`load_rules`/`load_rules_existing`/`save_rules`（自动备份）、校验（路径安全 + 保护 + 关键进程）、`upsert_rule`、注释头 |
+| `src/fsutil.rs` | env/`%VAR%`、单级通配符、路径规范化校验（拒绝 UNC/设备/相对/`.`/`..`/尾点）、保护清单与 `GetFullPathNameW`/`GetLongPathNameW` 规范化、体积统计、删除、reparse 处理、错误截断/受保护计数 |
+| `src/scan.rs` | 并行扫描（rayon）、单规则/单目标状态、进程状态（关键进程）、`overlaps_with`、`ScanReport`（信封、`ok`/`has_errors`） |
+| `src/clean.rs` | 清理流程（每规则重新快照进程、显式自动关闭、保护/类型检查、按 mode 删除）、清理后 rescan、`CleanReport`、日志（保留 20 份）、计划创建/加载/校验 |
+| `src/suggest.rs` | 候选目录发现（根直接子项、关键词/体积筛选）、规则草稿（默认禁用） |
+| `src/winutil.rs` | Win32 封装：管理员检测、`ShellExecuteW("runas")`、进程/可见窗口、磁盘空间、单实例 mutex、关键系统进程黑名单、消息框 |
+| `src/main.rs` | egui UI、后台线程通道、中文字体、确认/关于窗口、规则重载/默认重建、日志/规则文件夹入口 |
+| `src/cli.rs` | 参数解析、JSON/文本输出、错误码/退出码、提权协议（nonce + 结果校验）、plan、rules export/import、规则管理 |
 
 ## 主要数据流
 
 ### 规则加载
 
-1. `rules_path()`：`DISKCLEAN_RULES` 非空则使用它，否则取当前 exe 所在目录的 `rules.toml`。
-2. 文件存在 → 读取（容忍 UTF-8 BOM）→ `toml::from_str::<RuleFile>`（`deny_unknown_fields`）→ `validate_rule_file`。
-3. 文件不存在 → 用 `default_rules()` 创建并保存。
-4. 解析/校验失败直接返回错误，不会覆盖已有文件。
+1. `rules_path()`：`DISKCLEAN_RULES` 非空则使用它，否则当前 exe 目录的 `rules.toml`。
+2. 文件存在 → 读取（容忍 UTF-8 BOM）→ `toml::from_str::<RuleFile>`（`deny_unknown_fields`）→ `validate_rule_file`（含路径规范化/保护/关键进程检查）。
+3. 文件不存在 → `default_rules()` 创建并保存；解析/校验失败直接返回错误，不覆盖已有文件。
+4. `load_rules_existing` 供只读命令使用，不会创建文件；`rules validate --init` 才显式初始化。
 
-### 扫描（只读）
+### 扫描（默认只读）
 
-`scan_rules()` / `scan_with_suggestions()`：
-
-1. `list_processes()` 一次获取进程及是否有可见窗口。
-2. `rayon` 并行对每条规则调用 `scan_rule()`：
-   - `expand_rule()` 展开环境变量与通配符；
-   - 每个目标 `scan_target()` 检查保护路径、存在性、reparse point、按 mode 统计（`inspect_path` 递归求和）与 `min_age_days`；
-   - 根据进程、管理员、错误情况给出规则 `status` / `message`。
-3. 汇总 `total_bytes` / `total_files` / `total_reclaimable_bytes`（只统计 `ok` 规则）。
-4. 若请求 `--suggest`，对默认根执行候选发现并填入 `candidates`。
+1. `list_processes()` 一次获取进程及可见窗口状态。
+2. `rayon` 并行 `scan_rule()`：`expand_rule`（环境变量+通配符，去重）→ 每目标 `scan_target`（保护、存在性、reparse、mode/年龄统计）→ 规则状态（管理员/进程/关键进程/错误）。
+3. 计算规则目标重叠 `overlaps_with`，汇总总量；`has_errors` 由 `error`/`partial` 规则决定，`ok = !has_errors`。
+4. `--suggest` 追加候选；CLI `--plan` 额外生成计划（规则哈希+目标摘要）写入 `logs/plans/`。
 
 ### 清理
 
-`clean_rules()` 顺序遍历选中规则：
+1. 选择规则：`--all` 只取 `enabled=true`；`--rule` 显式 ID；`--plan` 先校验计划（过期/规则哈希/目标摘要）再取 ID。
+2. 逐规则重新 `list_processes()`；有窗口/不允许自动结束/关键系统进程 → 跳过；只有显式 `auto_close`（GUI 复选框/CLI `--auto-close`/规则允许）且无窗口时才 `taskkill /F /PID` 后等待复查。
+3. 展开路径 → `is_protected` → `delete_for_mode`（保护/类型/年龄）；`Files` 入口强制 `is_file`；错误最多 30 条并记录 `errors_truncated`/`protected_skipped`。
+4. 汇总 `disk_before`/`disk_after`、`freed_bytes`、`disk_free_delta_bytes`、清理后 rescan 的 `remaining_bytes`；写日志（默认保留 20 份、`--no-log` 可关）。
 
-1. 非管理员且 `requires_admin` → 记录 `skipped_needs_admin`。
-2. 检查相关进程：
-   - 有可见窗口 → `skipped_needs_close`；
-   - 无可见窗口、`auto_close=true`、规则 `auto_close_background=true` → `taskkill /F /PID`，等 1.2 秒后复查；
-   - 仍存在 → `skipped_needs_close`。
-3. 展开路径，对每个目标检查 `is_protected`，然后 `delete_for_mode`：
-   - 删除前再次检查保护；递归删除每个子项时也检查保护；
-   - reparse point 顶层跳过；递归遇到 reparse 只删除链接本身；
-   - 记录成功删除字节/数量、失败错误（每条规则最多 30 条）。
-4. 汇总 `disk_before`/`disk_after`、写入 `logs/clean-YYYYMMDD-HHMMSS-mmm-pid.json`、返回 `CleanReport`。
+### CLI 提权握手
 
-### CLI 提权
+1. 非管理员且选中规则含 `requires_admin`、未 `--no-elevate`：写请求 JSON（规则路径、ID、auto_close、write_log、nonce）到 `%TEMP%`。
+2. `ShellExecuteW(..., "runas", exe, "__elevated-clean \"req\" \"res\" nonce", ..., SW_HIDE)`。
+3. 子命令读取请求、加载规则、执行清理、把 `request_id` 设为 nonce，原子写入结果（临时文件+rename）。
+4. 父进程轮询（最长 900 秒），校验 nonce 与 `ok`，按结果返回退出码（5/6/7/0）；临时文件清理。
 
-1. `clean` 选中规则含 `requires_admin` 且当前非管理员：写请求 JSON（规则路径、ID 列表、`auto_close`）到 `%TEMP%`。
-2. `ShellExecuteW(..., "runas", exe, "__elevated-clean \"req\" \"res\"", ..., SW_HIDE)`。
-3. 子命令读取请求、重新加载规则、执行 `clean_rules`，原子写入结果文件（临时文件 + rename）。
-4. 父进程轮询结果文件（最长 900 秒）并清理临时文件；UAC 取消会返回错误 JSON。
+### 计划令牌
+
+- `scan --plan` → `create_plan`：选择规则（无 `--rule` 时为 enabled 规则）、计算 `rules_file_hash` 与 `target_digest`/`target_count`，写 `logs/plans/<id>.json`，10 分钟过期。
+- `clean --plan` → `load_plan` + `verify_plan`：重新加载规则、校验路径/过期/哈希/目标摘要；任一变化返回 `plan_stale`/`plan_expired`（退出码 9）。执行时仍逐项检查保护/类型/链接。
 
 ### GUI
 
-- `App::ui()` 在 `eframe` 的 `App` trait 中驱动；消息通过 `std::sync::mpsc` 通道从工作线程返回；`busy` 时每 100ms 请求重绘。
-- 工作线程分别调用 `scan_rules` / `clean_rules`；清理完成后自动再启动扫描。
-- 中文字体依次尝试 `C:\Windows\Fonts\msyh.ttc`、`msyhbd.ttc`、`simhei.ttf`、`simsun.ttc`、`Deng.ttf`。
-- 默认勾选状态来自 `Rule.enabled`；每次启动重新读取规则文件。
+- `App::ui()` 在 eframe `App` trait 中驱动；`std::sync::mpsc` 通道回传扫描/清理结果，`busy` 时 100ms 重绘。
+- 默认勾选来自 `Rule.enabled`（4 条低风险）；点击一键清理先打开确认窗口，列出选中规则/预计释放量/可选后台进程；确认后才调用 `clean_rules`。
+- 清理完成后保留绿色结果条，同时重新扫描；外层 ScrollArea 保证最小窗口可滚动；扫描超过 5 分钟提示过期。
+- 规则错误状态支持重新加载/默认重建（自动备份）/打开文件夹；顶部关于窗口显示版本、路径、CLI 用法与更新指引。
+- 启动时单实例 mutex；UAC 拒绝时可选择以非管理员模式继续；标题栏含版本号。
 
 ## 不变式（修改代码时保持）
 
-1. 任何删除前必须经过 `is_protected`（目标层和递归子项层）；不要绕过保护清单。
-2. 规则扫描/候选发现绝不能修改文件；只有 `clean` 可以删除。
-3. JSON 字段/状态枚举是外部契约：不兼容修改必须递增 `SCHEMA_VERSION` 并更新 `docs/AI.md`。
-4. 规则对象严格解析（`deny_unknown_fields`）；新增字段需更新 `src/model.rs`、`rules.toml` 默认数据、文档与测试。
-5. 路径统计使用逻辑大小 `metadata.len()`；如果要改成 NTFS 分配大小需要单独设计并更新文档。
-6. `clean --all` 只包含 `enabled=true`；显式 `--rule` 可指定禁用规则。
-7. 进程只有在无可见窗口且规则允许 `auto_close_background` 时才能被结束后清理；切勿关闭可见窗口。
-8. 清理/扫描错误必须是可恢复的（记录并继续），不能因单个占用文件崩溃。
+1. 任何删除前必须经过 `is_protected`（目标层和递归子项层）；不得绕过保护清单或由规则校验写入受保护路径。
+2. 规则扫描/候选发现默认不改文件；只有 `clean` 删除；`scan --plan` 只写计划文件。
+3. JSON 字段/状态/错误码/退出码是外部契约：不兼容修改必须递增 `SCHEMA_VERSION` 并更新 `docs/AI.md`/`docs/CLI.md`。
+4. 规则对象严格解析（`deny_unknown_fields`）；新增字段需同时更新 `src/model.rs`、默认规则、文档与测试。
+5. 路径只接受盘符绝对路径，拒绝 UNC/设备/相对/`.`/`..`/尾点空格；保护匹配在规范化（GetFullPathNameW+GetLongPathNameW）后进行。
+6. `Files` 目标必须是文件；顶层 reparse 跳过，递归只删链接本身，不跟随目标。
+7. 大小按 `metadata.len()` 逻辑大小；`ok` 在 partial/error 时为 false；`clean` 有部分/错误时 CLI 退出码 7。
+8. 进程只有无可见窗口、显式允许且非关键系统进程时才能结束；默认不自动结束。
+9. 计划令牌不能替代执行时保护检查；规则/目标变化时计划失效。
+10. 规则修改前自动备份；日志默认保留 20 份；不要把日志/备份/`target/` 提交到 git。
 
 ## 构建、测试与发布
 
 - 依赖：Rust edition 2024；`eframe 0.38.1`、`windows-sys 0.101.0`、`rayon 1.12`、`serde`/`serde_json`、`toml 1.2.3`、`chrono 0.4`。
-- 构建：`cargo build --release --bins`（或 `build.ps1`，会复制两个 exe 到项目根）。
-- 测试：`cargo test`（7 个单元测试）；CLI 冒烟：`diskclean-cli.exe scan --json`。
-- 发布：`git tag vX.Y.Z`，推送后在 GitHub Releases 上传 zip、两个 exe 和 `SHA256SUMS`；发布说明记录变更和校验值。当前版本 `v0.1.2`。
+- 构建：`cargo build --release --bins -j 2`（或 `build.ps1` 复制两个 exe 到项目根）。本机并发过高时 cargo 偶发编译错误，建议 `-j 2`。
+- 测试：`cargo test --lib`（7 个单元测试）；CLI 冒烟：`scan --json`、`version --json`、`rules validate --json`。
+- 发布：`git tag vX.Y.Z`，推送后在 GitHub Releases 上传顶层目录 zip、两个 exe 和 `SHA256SUMS`；发布说明写明变更/校验值。当前版本 `v0.2.0`。
 
 ## 常用扩展点
 
-- **增加默认规则**：在 `src/rules.rs::default_rules()` 增加 `Rule`，同步更新 `rules.toml`（本地根目录）、README 规则表、`docs/RULES.md` 和 CHANGELOG。
-- **增加 CLI 参数/子命令**：修改 `src/cli.rs` 的解析和 `HELP`，同步更新 `docs/CLI.md`、`docs/AI.md`（如输出变化）。
-- **调整保护清单**：修改 `src/fsutil.rs::protect_specs`，同步更新 `docs/SAFETY.md` 并添加/更新测试。
-- **调整候选发现**：修改 `src/suggest.rs`，更新 `docs/AI.md` 的 Candidate 说明和 `docs/CLI.md` 的 `suggest` 行为说明。
-- **GUI 界面**：修改 `src/main.rs`；注意保持后台线程模型，避免在 UI 线程做文件遍历。
+- **增加默认规则**：`src/rules.rs::default_rules()`（含风险/重建/验证元数据），同步 `rules.toml`、`README.md`、`docs/RULES.md`、CHANGELOG。
+- **增加 CLI 参数/子命令**：`src/cli.rs` 解析 + `HELP`，同步 `docs/CLI.md`、`docs/AI.md`（输出/错误码变化）与 README。
+- **调整保护清单**：`src/fsutil.rs::protect_specs`，同步 `docs/SAFETY.md`、`SECURITY.md` 并更新测试。
+- **调整候选发现**：`src/suggest.rs`，更新 `docs/AI.md` Candidate 说明与 `docs/CLI.md`。
+- **GUI**：`src/main.rs`；保持后台线程模型，避免 UI 线程遍历文件；更新 README 图形界面/常见现象。
+- **后续规则扩展**（浏览器多 Profile、pnpm/pip/uv/NuGet、国产软件窄缓存等）：先在真实 Windows 用 `scan --suggest` 验证，默认 `enabled=false`，补充保护例外、风险和重建说明，再考虑提升为默认。
