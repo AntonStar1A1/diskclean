@@ -6,6 +6,18 @@
 
 （暂无）
 
+## [0.2.1] - 2026-12-26
+
+### GUI 体验重构
+
+- 主窗口改成任务页：顶部显示上次扫描时间和“重新扫描”，按用途分组；每条规则一行（复选框、名称、预计释放量、中文状态、影响说明），低风险项直接显示，较高风险/默认关闭项收进“更多项目”。
+- 主按钮改为“清理已选项目 · 预计释放 X”；扫描结果超过 5 分钟视为过期，清理按钮禁用并提示重新扫描。
+- 确认窗口分类列出可执行项、将跳过/受限项、可能结束的后台进程；可执行项为空时不能确认。
+- 清理完成后主界面顶部保留绿色结果条：释放量、文件数、跳过数、每条规则结果、清理后剩余量、磁盘可用空间变化和日志路径；随后自动重新扫描。
+- 每条规则提供“详情”窗口查看完整说明、风险/重建说明/验证信息和目标路径（前 200 项）；规则行按状态提供“确认后提权 / 我已处理，重扫 / 重扫 / 详情”等下一步按钮。
+- 延后 UAC：GUI 启动不再自动请求管理员权限；确认清理需要管理员的规则时才通过 `--elevated-clean` 子进程 + nonce 提权。
+- 关于/帮助窗口补充日志、规则文件夹按钮和更新说明；延后 UAC 与任务页布局同步写入 README/AGENTS/docs/使用说明。
+
 ## [0.2.0] - 2026-12-26
 
 ### 接口与自动化（schema_version = 2）
@@ -92,7 +104,8 @@
 
 `npm-cache`、`electron-updater`、`install-staging`、`edge-cache`、`firefox-cache`、`playwright`、`temp`、`wechat-logs`、`wps-addons`、`programdata`。
 
-[Unreleased]: https://github.com/AntonStar1A1/diskclean/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/AntonStar1A1/diskclean/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/AntonStar1A1/diskclean/releases/tag/v0.2.1
 [0.2.0]: https://github.com/AntonStar1A1/diskclean/releases/tag/v0.2.0
 [0.1.2]: https://github.com/AntonStar1A1/diskclean/releases/tag/v0.1.2
 [0.1.1]: https://github.com/AntonStar1A1/diskclean/releases/tag/v0.1.1

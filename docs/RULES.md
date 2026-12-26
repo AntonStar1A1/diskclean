@@ -68,7 +68,7 @@ last_verified = "2026-12-26"
 
 - `processes` 匹配时：有可见窗口 → 跳过（`needs_close`）；仅有后台进程且界面勾选“自动结束后台进程”/CLI `--auto-close`/规则 `auto_close_background=true` → 使用 `taskkill /F` 结束后等 1.2 秒复查；否则跳过。
 - 关键系统进程（`csrss`、`wininit`、`services`、`lsass`、`winlogon`、`svchost`、`explorer` 等）永远不允许被规则引用或结束。
-- `requires_admin`：非管理员时扫描 `needs_admin`、清理 `skipped_needs_admin`；GUI 启动提权；CLI 在选中时自动 UAC（除非 `--no-elevate`）。
+- `requires_admin`：非管理员时扫描 `needs_admin`、清理 `skipped_needs_admin`；GUI 启动时不提权，确认清理管理员规则时才弹 UAC；CLI 在选中时自动 UAC（除非 `--no-elevate`）。
 - `enabled`：GUI 默认勾选状态；`clean --all` 只包含 `enabled=true`。**默认只有 npm-cache、temp、edge-cache、firefox-cache 为 true**；其余 6 条默认关闭，需要用户显式勾选或 `--rule`。
 
 ## 内置 10 条默认规则

@@ -2,21 +2,24 @@
 
 use diskclean::clean::{clean_rules, log_dir};
 use diskclean::model::{
-    format_bytes, CleanReport, Rule, RuleFile, RuleScan, ScanReport, TOOL_VERSION,
+    format_bytes, new_request_id, CleanReport, Rule, RuleFile, RuleScan, ScanReport, TOOL_VERSION,
 };
 use diskclean::rules::{default_rules, load_rules, rules_path, save_rules};
 use diskclean::scan::scan_rules;
 use diskclean::winutil::{
-    acquire_single_instance, disk_info, is_admin, message_box, message_box_yes_no,
-    shell_execute_runas,
+    acquire_single_instance, disk_info, is_admin, message_box, shell_execute_runas,
 };
 use eframe::egui;
+use serde::{Deserialize, Serialize};
 use std::env;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{self, Command};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
+
+const SCAN_STALE_SECS: u64 = 300;
 
 fn setup_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
@@ -48,6 +51,15 @@ fn setup_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct GuiElevatedRequest {
+    rules_path: String,
+    rule_ids: Vec<String>,
+    auto_close: bool,
+    write_log: bool,
+    nonce: String,
+}
+
 enum WorkerMsg {
     Progress(String),
     ScanDone(Result<ScanReport, String>),
@@ -72,6 +84,7 @@ struct App {
     banner: Option<String>,
     scan_at: Option<Instant>,
     show_about: bool,
+    details_id: Option<String>,
 }
 
 fn status_label(status: &str) -> &'static str {
@@ -115,14 +128,29 @@ fn risk_label(risk: &str) -> &'static str {
     }
 }
 
+fn category_title(cat: &str) -> &'static str {
+    match cat {
+        "package-manager" => "包管理器缓存",
+        "browser" => "浏览器缓存",
+        "temp" => "系统临时文件",
+        "updater" => "更新器缓存",
+        "staging" => "安装残留",
+        "dev-tool" => "开发工具",
+        "logs" => "应用日志",
+        "office" => "办公软件",
+        "programdata" => "系统级 / ProgramData",
+        _ => "其他",
+    }
+}
+
 fn status_color(status: &str) -> egui::Color32 {
     match status {
-        "ok" => egui::Color32::from_rgb(0, 150, 90),
+        "ok" => egui::Color32::from_rgb(0, 140, 80),
         "needs_admin" | "needs_close" | "partial" | "skipped_recent"
         | "skipped_needs_admin" | "skipped_needs_close" => {
-            egui::Color32::from_rgb(200, 120, 0)
+            egui::Color32::from_rgb(190, 110, 0)
         }
-        "error" => egui::Color32::from_rgb(200, 40, 40),
+        "error" => egui::Color32::from_rgb(190, 40, 40),
         _ => egui::Color32::GRAY,
     }
 }
@@ -133,6 +161,166 @@ fn open_folder(path: &Path) {
 
 fn open_file(path: &Path) {
     let _ = Command::new("notepad").arg(path).spawn();
+}
+
+fn short_impact(rule: &Rule) -> String {
+    let note = rule.rebuild_note.as_str();
+    if note.contains("重新下载") || note.contains("下载") {
+        "需重新下载".into()
+    } else if note.contains("重新") || note.contains("重建") {
+        "自动重建".into()
+    } else if note.contains("日志") {
+        "日志继续产生".into()
+    } else if note.contains("聊天") {
+        "不影响聊天记录".into()
+    } else if note.contains("临时文件") {
+        "临时文件按需重建".into()
+    } else if note.is_empty() {
+        format!("风险:{}", risk_label(&rule.risk))
+    } else {
+        "删除后按需重建".into()
+    }
+}
+
+fn cell(ui: &mut egui::Ui, width: f32, text: egui::RichText) -> egui::Response {
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, 20.0),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_max_width(width);
+            ui.add(egui::Label::new(text).truncate())
+        },
+    )
+    .inner
+}
+
+fn write_atomic(path: &Path, text: &str) {
+    let tmp = path.with_extension("tmp");
+    let _ = fs::write(&tmp, text);
+    let _ = fs::rename(&tmp, path);
+}
+
+/// Child mode: clean as administrator for the GUI and write the report file.
+fn run_elevated_helper(args: &[String]) {
+    if args.len() < 2 {
+        process::exit(2);
+    }
+    let req_path = &args[0];
+    let res_path = &args[1];
+    let nonce = args.get(2).cloned().unwrap_or_default();
+    let write_err = |msg: &str| -> ! {
+        let v = serde_json::json!({
+            "ok": false,
+            "request_id": nonce,
+            "tool_version": TOOL_VERSION,
+            "error": { "code": "elevated_failed", "message": msg }
+        });
+        write_atomic(Path::new(res_path), &v.to_string());
+        process::exit(0)
+    };
+    let req: GuiElevatedRequest = match fs::read_to_string(req_path)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+    {
+        Some(r) => r,
+        None => write_err("无法读取提权请求"),
+    };
+    let rp = PathBuf::from(&req.rules_path);
+    let rf = match load_rules(&rp) {
+        Ok(rf) => rf,
+        Err(e) => write_err(&e),
+    };
+    let mut rep = clean_rules(
+        &rf.rules,
+        &req.rule_ids,
+        is_admin(),
+        req.auto_close,
+        req.write_log,
+        &rp,
+    );
+    rep.request_id = if req.nonce.is_empty() {
+        nonce.clone()
+    } else {
+        req.nonce.clone()
+    };
+    match serde_json::to_string_pretty(&rep) {
+        Ok(text) => write_atomic(Path::new(res_path), &text),
+        Err(e) => write_err(&e.to_string()),
+    }
+    process::exit(0);
+}
+
+/// Run one clean in a worker; if selected rules need elevation, raise UAC only now.
+fn clean_with_delayed_elevation(
+    rules_path: &Path,
+    rules: &[Rule],
+    ids: &[String],
+    auto_close: bool,
+) -> Result<CleanReport, String> {
+    let admin_now = is_admin();
+    let need_admin = !admin_now
+        && rules.iter().any(|r| {
+            ids.iter().any(|id| id.eq_ignore_ascii_case(&r.id)) && r.requires_admin
+        });
+    if !need_admin {
+        return Ok(clean_rules(rules, ids, admin_now, auto_close, true, rules_path));
+    }
+    let nonce = new_request_id();
+    let req = GuiElevatedRequest {
+        rules_path: rules_path.to_string_lossy().to_string(),
+        rule_ids: ids.to_vec(),
+        auto_close,
+        write_log: true,
+        nonce: nonce.clone(),
+    };
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f");
+    let dir = env::temp_dir();
+    let req_path = dir.join(format!("diskclean-gui-elev-{}-{}.json", process::id(), stamp));
+    let res_path = dir.join(format!(
+        "diskclean-gui-elev-{}-{}-result.json",
+        process::id(),
+        stamp
+    ));
+    let req_text = serde_json::to_string_pretty(&req).map_err(|e| e.to_string())?;
+    fs::write(&req_path, req_text).map_err(|e| format!("写入提权请求失败: {e}"))?;
+    let exe = env::current_exe().map_err(|e| e.to_string())?;
+    let params = format!(
+        "--elevated-clean \"{}\" \"{}\" {}",
+        req_path.display(),
+        res_path.display(),
+        nonce
+    );
+    if let Err(e) = shell_execute_runas(&exe, &params, false) {
+        let _ = fs::remove_file(&req_path);
+        return Err(format!("未获得管理员权限：{e}"));
+    }
+    let deadline = Instant::now() + Duration::from_secs(900);
+    while Instant::now() < deadline {
+        if res_path.exists() {
+            thread::sleep(Duration::from_millis(120));
+            let text = fs::read_to_string(&res_path).unwrap_or_default();
+            let _ = fs::remove_file(&res_path);
+            let _ = fs::remove_file(&req_path);
+            let val: serde_json::Value =
+                serde_json::from_str(&text).map_err(|e| format!("管理员结果无效: {e}"))?;
+            if val.get("request_id").and_then(|v| v.as_str()) != Some(nonce.as_str()) {
+                return Err("管理员结果校验失败（nonce 不匹配）".into());
+            }
+            if val.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+                return serde_json::from_str::<CleanReport>(&text).map_err(|e| e.to_string());
+            }
+            let msg = val
+                .get("error")
+                .and_then(|e| e.get("message"))
+                .and_then(|m| m.as_str())
+                .unwrap_or("管理员清理失败")
+                .to_string();
+            return Err(msg);
+        }
+        thread::sleep(Duration::from_millis(150));
+    }
+    let _ = fs::remove_file(&req_path);
+    Err("等待管理员授权超时（请确认 UAC 窗口）".into())
 }
 
 impl App {
@@ -163,6 +351,7 @@ impl App {
             banner: None,
             scan_at: None,
             show_about: false,
+            details_id: None,
         }
     }
 
@@ -173,6 +362,7 @@ impl App {
                 self.selected = self.rules.iter().map(|r| r.enabled).collect();
                 self.rules_error = None;
                 self.scan = None;
+                self.scan_at = None;
                 self.status = "规则已重新加载".into();
             }
             Err(e) => self.rules_error = Some(e),
@@ -190,6 +380,12 @@ impl App {
             }
             Err(e) => self.rules_error = Some(e),
         }
+    }
+
+    fn scan_stale(&self) -> bool {
+        self.scan_at
+            .map(|t| t.elapsed() > Duration::from_secs(SCAN_STALE_SECS))
+            .unwrap_or(true)
     }
 
     fn start_scan(&mut self, ctx: &egui::Context) {
@@ -226,7 +422,13 @@ impl App {
             self.status = "请至少勾选一条规则".to_string();
             return;
         }
+        if self.scan.is_none() || self.scan_stale() {
+            self.status = "扫描结果已过期，请先重新扫描".to_string();
+            self.start_scan(ctx);
+            return;
+        }
         self.busy = true;
+        self.confirm_open = false;
         self.status = "正在清理…".to_string();
         let tx = self.tx.clone();
         let rules = self.rules.clone();
@@ -234,10 +436,9 @@ impl App {
         let auto_close = self.auto_close;
         let ctx = ctx.clone();
         thread::spawn(move || {
-            let admin = is_admin();
             let _ = tx.send(WorkerMsg::Progress(format!("正在清理 {} 条规则…", ids.len())));
-            let rep = clean_rules(&rules, &ids, admin, auto_close, true, &rp);
-            let _ = tx.send(WorkerMsg::CleanDone(Ok(rep)));
+            let res = clean_with_delayed_elevation(&rp, &rules, &ids, auto_close);
+            let _ = tx.send(WorkerMsg::CleanDone(res));
             ctx.request_repaint();
         });
     }
@@ -250,10 +451,7 @@ impl App {
                     self.busy = false;
                     match res {
                         Ok(rep) => {
-                            self.status = format!(
-                                "扫描完成：已选规则可清理 {}",
-                                format_bytes(rep.total_reclaimable_bytes)
-                            );
+                            self.status = "扫描完成".to_string();
                             self.scan_at = Some(Instant::now());
                             self.scan = Some(rep);
                         }
@@ -293,7 +491,7 @@ impl App {
                 }
                 count += 1;
                 if let Some(rs) = rep.rules.iter().find(|r| r.id == rule.id) {
-                    if rs.status == "ok" {
+                    if rs.status == "ok" || rs.status == "needs_admin" {
                         bytes += rs.bytes;
                         files += rs.files;
                     }
@@ -311,28 +509,142 @@ impl App {
         let rules_path = self.rules_path.clone();
         let logs_path = log_dir();
         let admin = self.admin;
+        let auto_close = self.auto_close;
+        let mut open_logs = false;
+        let mut open_rules_folder = false;
+        let mut edit_rules = false;
         egui::Window::new("关于 / 帮助")
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
             .show(ctx, |ui| {
                 ui.heading(format!("DiskClean {}", TOOL_VERSION));
-                ui.label("规则驱动的 Windows 缓存清理工具（GUI + CLI/AI JSON 接口）");
+                ui.label("给人和 AI Agent 共用的可审计 Windows 缓存清理工具");
                 ui.label(format!(
-                    "当前权限：{}",
-                    if admin { "管理员" } else { "非管理员（管理员规则会跳过）" }
+                    "当前权限：{}（启动不请求管理员；确认清理管理员规则时才弹 UAC）",
+                    if admin { "管理员" } else { "非管理员（管理员规则会跳过或确认时提权）" }
+                ));
+                ui.label(format!(
+                    "自动结束后台进程：{}",
+                    if auto_close { "开启（仅无窗口进程）" } else { "关闭（默认）" }
                 ));
                 ui.separator();
                 ui.label(format!("规则文件：{}", rules_path.display()));
                 ui.label(format!("日志目录：{}", logs_path.display()));
+                ui.horizontal(|ui| {
+                    if ui.button("打开日志文件夹").clicked() {
+                        open_logs = true;
+                    }
+                    if ui.button("打开规则文件夹").clicked() {
+                        open_rules_folder = true;
+                    }
+                    if ui.button("编辑规则").clicked() {
+                        edit_rules = true;
+                    }
+                });
                 ui.separator();
                 ui.label("CLI: diskclean-cli.exe help");
-                ui.label("AI 接口：scan --json / scan --suggest --json / clean --all --yes --json");
-                ui.label("更新：到 GitHub Releases 重新下载新版；本程序不联网、不上传数据。");
-                ui.label("误删/保护绕过请参考仓库 SECURITY.md 和 Issue 模板。");
+                ui.label("AI 接口：scan --plan --json / clean --plan PLAN_ID --yes --json");
+                ui.label("更新：到 GitHub Releases 重新下载；本程序不联网、不上传数据。");
+                ui.label("误删/保护绕过请参考 SECURITY.md 并使用私密漏洞报告。");
             });
         if !open {
             self.show_about = false;
+        }
+        if open_logs {
+            let _ = fs::create_dir_all(&log_dir());
+            open_folder(&log_dir());
+        }
+        if open_rules_folder {
+            if let Some(p) = self.rules_path.parent() {
+                open_folder(p);
+            }
+        }
+        if edit_rules {
+            open_file(&self.rules_path);
+        }
+    }
+
+    fn draw_details(&mut self, ctx: &egui::Context) {
+        let Some(id) = self.details_id.clone() else {
+            return;
+        };
+        let Some(rule) = self.rules.iter().find(|r| r.id == id).cloned() else {
+            self.details_id = None;
+            return;
+        };
+        let rs = self
+            .scan
+            .as_ref()
+            .and_then(|rep| rep.rules.iter().find(|r| r.id == id))
+            .cloned();
+        let mut open = true;
+        egui::Window::new(format!("规则详情 — {}", rule.name))
+            .collapsible(false)
+            .resizable(true)
+            .default_width(620.0)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new(&rule.id).weak());
+                    if !rule.risk.is_empty() {
+                        ui.label(format!("风险: {}", risk_label(&rule.risk)));
+                    }
+                    if rule.requires_admin {
+                        ui.label("需管理员");
+                    }
+                });
+                if !rule.description.is_empty() {
+                    ui.label(&rule.description);
+                }
+                if !rule.rebuild_note.is_empty() {
+                    ui.label(format!("删除后：{}", rule.rebuild_note));
+                }
+                if !rule.tested_app_version.is_empty() || !rule.last_verified.is_empty() {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "验证版本: {} · 最近验证: {}",
+                            rule.tested_app_version, rule.last_verified
+                        ))
+                        .weak()
+                        .small(),
+                    );
+                }
+                if let Some(rs) = &rs {
+                    ui.separator();
+                    ui.label(format!(
+                        "状态: {} · {} · {} 个文件",
+                        status_label(&rs.status),
+                        format_bytes(rs.bytes),
+                        rs.files
+                    ));
+                    if !rs.message.is_empty() {
+                        ui.label(&rs.message);
+                    }
+                    if !rs.targets.is_empty() {
+                        ui.label(format!("目标路径（{}）", rs.targets.len()));
+                        egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+                            for t in rs.targets.iter().take(200) {
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "[{}] {} — {}",
+                                        target_label(&t.status),
+                                        format_bytes(t.bytes),
+                                        t.path
+                                    ))
+                                    .weak()
+                                    .small(),
+                                );
+                            }
+                            if rs.targets.len() > 200 {
+                                ui.label(format!("…… 另有 {} 个目标", rs.targets.len() - 200));
+                            }
+                        });
+                    }
+                }
+            });
+        if !open {
+            self.details_id = None;
         }
     }
 
@@ -355,50 +667,108 @@ impl App {
             })
             .collect();
         let auto_close = self.auto_close;
+        let admin = self.admin;
+        let stale = self.scan_stale();
         let mut cancel = false;
         let mut confirm = false;
-        egui::Window::new("确认清理")
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-            .show(ctx, |ui| {
-                ui.colored_label(
-                    egui::Color32::from_rgb(200, 40, 40),
-                    "以下内容将被永久删除（不进入回收站，无法恢复）：",
-                );
-                let mut total = 0u64;
-                for (rule, rs) in &selected_info {
-                    let (bytes, status) = match rs {
-                        Some(rs) => (rs.bytes, status_label(&rs.status).to_string()),
-                        None => (0, "未扫描".to_string()),
-                    };
-                    total += bytes;
-                    ui.label(format!(
-                        "· {}（{}）— {} — {}",
-                        rule.name,
-                        rule.id,
-                        format_bytes(bytes),
-                        status
-                    ));
-                    if auto_close && rule.auto_close_background {
-                        if let Some(rs) = rs {
-                            if !rs.running_processes.is_empty() {
-                                ui.label(format!(
-                                    "   将结束后台进程：{}",
-                                    rs.running_processes.join(", ")
-                                ));
+        let mut rescan = false;
+        let executable: Vec<&(Rule, Option<RuleScan>)> = selected_info
+            .iter()
+            .filter(|(_, rs)| rs.as_ref().map(|r| r.status == "ok" || r.status == "needs_admin").unwrap_or(false))
+            .collect();
+        let skipped: Vec<&(Rule, Option<RuleScan>)> = selected_info
+            .iter()
+            .filter(|(_, rs)| rs.as_ref().map(|r| r.status != "ok" && r.status != "needs_admin").unwrap_or(true))
+            .collect();
+        let total: u64 = executable
+            .iter()
+            .filter_map(|(_, rs)| rs.as_ref().map(|r| r.bytes))
+            .sum();
+        let will_elevate = !admin
+            && executable
+                .iter()
+                .any(|(_, rs)| rs.as_ref().map(|r| r.status == "needs_admin").unwrap_or(false));
+        let mut processes: Vec<String> = Vec::new();
+        if auto_close {
+            for (rule, rs) in &executable {
+                if rule.auto_close_background {
+                    if let Some(rs) = rs {
+                        for p in &rs.running_processes {
+                            if !processes.contains(p) {
+                                processes.push(p.clone());
                             }
                         }
                     }
                 }
+            }
+        }
+        egui::Window::new("确认清理")
+            .collapsible(false)
+            .resizable(false)
+            .default_width(520.0)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                if stale {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(190, 110, 0),
+                        "扫描结果已过期，不能直接清理，请先重新扫描。",
+                    );
+                } else {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(190, 40, 40),
+                        "以下内容将被永久删除（不进入回收站，无法恢复）：",
+                    );
+                }
+                ui.label(egui::RichText::new(format!("可执行项（{}）", executable.len())).strong());
+                if executable.is_empty() {
+                    ui.label("（无可执行项）");
+                }
+                for (rule, rs) in &executable {
+                    let bytes = rs.as_ref().map(|r| r.bytes).unwrap_or(0);
+                    let st = rs.as_ref().map(|r| status_label(&r.status)).unwrap_or("未扫描");
+                    ui.label(format!(
+                        "  · {} — {} — {}",
+                        rule.name,
+                        format_bytes(bytes),
+                        st
+                    ));
+                }
+                if !skipped.is_empty() {
+                    ui.label(egui::RichText::new(format!("将跳过/受限（{}）", skipped.len())).strong());
+                    for (rule, rs) in &skipped {
+                        let st = rs.as_ref().map(|r| status_label(&r.status)).unwrap_or("未扫描");
+                        let msg = rs.as_ref().map(|r| r.message.clone()).unwrap_or_default();
+                        ui.label(format!("  · {} — {}{}", rule.name, st, if msg.is_empty() { String::new() } else { format!("（{msg}）") }));
+                    }
+                }
+                ui.separator();
                 ui.label(format!("预计释放：{}", format_bytes(total)));
-                ui.label("点击“确认永久删除”后开始清理，被占用文件会自动跳过。");
+                if will_elevate {
+                    ui.label("确认后将弹出 UAC 请求管理员权限（仅清理已选规则）。");
+                }
+                if auto_close && !processes.is_empty() {
+                    ui.label(format!("可能结束的后台进程：{}", processes.join(", ")));
+                }
+                ui.label("被占用文件会自动跳过；清理完成后会在主界面显示结果和日志。");
                 ui.horizontal(|ui| {
                     if ui.button("取消").clicked() {
                         cancel = true;
                     }
-                    if ui
-                        .button(egui::RichText::new("确认永久删除").color(egui::Color32::from_rgb(200, 40, 40)))
+                    if stale {
+                        if ui.button("重新扫描").clicked() {
+                            rescan = true;
+                        }
+                    } else if ui
+                        .add_enabled(
+                            !executable.is_empty(),
+                            egui::Button::new(
+                                egui::RichText::new(format!(
+                                    "确认永久删除 · 预计释放 {}",
+                                    format_bytes(total)
+                                ))
+                                .color(egui::Color32::from_rgb(190, 40, 40)),
+                            ),
+                        )
                         .clicked()
                     {
                         confirm = true;
@@ -408,105 +778,194 @@ impl App {
         if cancel {
             self.confirm_open = false;
         }
+        if rescan {
+            self.confirm_open = false;
+            self.start_scan(ctx);
+        }
         if confirm {
             self.confirm_open = false;
             self.start_clean(ctx);
         }
     }
 
+    fn draw_rule_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        i: usize,
+        rule: &Rule,
+        rs: Option<&RuleScan>,
+        ctx: &egui::Context,
+    ) {
+        let rule = rule.clone();
+        let rs = rs.cloned();
+        let mut checked = self.selected.get(i).copied().unwrap_or(false);
+        let mut action: Option<&'static str> = None;
+        let status = rs.as_ref().map(|r| r.status.clone()).unwrap_or_default();
+        let status_text = if status.is_empty() {
+            "未扫描".to_string()
+        } else {
+            status_label(&status).to_string()
+        };
+        let size_text = rs
+            .as_ref()
+            .map(|r| format_bytes(r.bytes))
+            .unwrap_or_else(|| "—".to_string());
+        let impact = short_impact(&rule);
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut checked, "");
+            let name_resp = cell(
+                ui,
+                140.0,
+                egui::RichText::new(&rule.name).strong(),
+            );
+            name_resp.on_hover_text(format!(
+                "{}\n{}\n{}",
+                rule.id, rule.description, rule.rebuild_note
+            ));
+            cell(
+                ui,
+                68.0,
+                egui::RichText::new(size_text).monospace(),
+            );
+            cell(
+                ui,
+                90.0,
+                egui::RichText::new(status_text.clone()).color(status_color(&status)),
+            );
+            cell(
+                ui,
+                105.0,
+                egui::RichText::new(impact).weak().small(),
+            )
+            .on_hover_text(&rule.rebuild_note);
+            if status == "needs_admin" {
+                if ui.small_button("提权").clicked() {
+                    action = Some("admin");
+                }
+            } else if status == "needs_close" {
+                if ui.small_button("已处理重扫").clicked() {
+                    action = Some("rescan");
+                }
+            } else if status == "skipped_recent" {
+                if ui.small_button("重扫").clicked() {
+                    action = Some("rescan");
+                }
+            } else if ui.small_button("详情").clicked() {
+                action = Some("details");
+            }
+        });
+        self.selected[i] = checked;
+        match action {
+            Some("admin") => {
+                self.selected[i] = true;
+                if !self.scan_stale() && self.scan.is_some() {
+                    self.confirm_open = true;
+                } else {
+                    self.status = "扫描结果已过期，请先重新扫描".into();
+                    self.start_scan(ctx);
+                }
+            }
+            Some("rescan") => self.start_scan(ctx),
+            Some("details") => self.details_id = Some(rule.id.clone()),
+            _ => {}
+        }
+    }
+
     fn ui_content(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let admin = self.admin;
+        let stale = self.scan_stale();
+        let (selected_count, selected_bytes, selected_files) = self.selected_summary();
+        let can_primary = !stale && self.scan.is_some();
+
         ui.horizontal_wrapped(|ui| {
             ui.heading(format!("DiskClean {}", TOOL_VERSION));
-            ui.label("磁盘缓存清理");
-            if self.admin {
-                ui.colored_label(egui::Color32::from_rgb(0, 150, 90), "管理员");
+            ui.label(egui::RichText::new("规则驱动的磁盘缓存清理").weak());
+            if admin {
+                ui.colored_label(egui::Color32::from_rgb(0, 140, 80), "管理员");
             } else {
-                ui.colored_label(
-                    egui::Color32::from_rgb(200, 120, 0),
-                    "非管理员（ProgramData 规则会跳过）",
-                );
+                ui.colored_label(egui::Color32::from_rgb(190, 110, 0), "非管理员");
             }
             if ui.button("关于/帮助").clicked() {
                 self.show_about = true;
             }
         });
-        ui.label(
-            egui::RichText::new(format!(
-                "规则文件：{}",
-                self.rules_path.display()
-            ))
-            .weak()
-            .small(),
-        );
         ui.add_space(4.0);
 
+        // Task card: last scan + primary actions.
+        let scan_time = self
+            .scan
+            .as_ref()
+            .map(|s| s.scanned_at.clone())
+            .unwrap_or_else(|| "尚未扫描".to_string());
         let disk = self
             .scan
             .as_ref()
             .map(|s| s.disk.clone())
             .unwrap_or_else(disk_info);
-        ui.label(format!(
-            "{}: 可用 {} / 总计 {}",
-            disk.drive,
-            format_bytes(disk.free_bytes),
-            format_bytes(disk.total_bytes)
-        ));
-
-        let (selected_count, selected_bytes, selected_files) = self.selected_summary();
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .add_enabled(!self.busy, egui::Button::new("扫描"))
-                .clicked()
-            {
-                self.start_scan(ctx);
-            }
-            let clean_btn = egui::Button::new(format!("一键清理（已选 {selected_count} 条）"));
-            if ui
-                .add_enabled(!self.busy && selected_count > 0, clean_btn)
-                .on_hover_text("先弹出确认窗口，列出将清理的规则和预计释放量")
-                .clicked()
-            {
-                if self.scan.is_none() {
-                    self.status = "请先完成扫描，再确认清理".into();
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(egui::RichText::new(format!("上次扫描：{scan_time}")).strong());
+                if ui.add_enabled(!self.busy, egui::Button::new("重新扫描")).clicked() {
                     self.start_scan(ctx);
-                } else {
-                    self.confirm_open = true;
                 }
-            }
-            if ui
-                .add_enabled(!self.busy, egui::Button::new("全选"))
-                .clicked()
-            {
-                for b in &mut self.selected {
-                    *b = true;
-                }
-            }
-            if ui
-                .add_enabled(!self.busy, egui::Button::new("全不选"))
-                .clicked()
-            {
-                for b in &mut self.selected {
-                    *b = false;
-                }
-            }
-            if ui.button("打开日志文件夹").clicked() {
-                let _ = std::fs::create_dir_all(log_dir());
-                open_folder(&log_dir());
-            }
-            if ui.button("编辑规则").clicked() {
-                open_file(&self.rules_path);
-            }
-        });
-
-        ui.checkbox(
-            &mut self.auto_close,
-            "清理前自动结束后台进程（仅无窗口进程；有可见窗口的应用始终跳过）",
-        );
-        ui.label(
-            egui::RichText::new("默认只勾选低风险缓存（npm、Temp、Edge、Firefox）；其他规则请先确认再勾选。")
+            });
+            ui.label(
+                egui::RichText::new(format!(
+                    "{} 可用 {} / 总计 {}",
+                    disk.drive,
+                    format_bytes(disk.free_bytes),
+                    format_bytes(disk.total_bytes)
+                ))
                 .weak()
                 .small(),
-        );
+            );
+            if stale && self.scan.is_some() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(190, 110, 0),
+                        "扫描结果已过期（超过 5 分钟），需要重新扫描才能清理。",
+                    );
+                    if ui.add_enabled(!self.busy, egui::Button::new("重新扫描")).clicked() {
+                        self.start_scan(ctx);
+                    }
+                });
+            }
+            ui.horizontal_wrapped(|ui| {
+                let label = if selected_count == 0 {
+                    "请选择清理项".to_string()
+                } else if can_primary {
+                    format!(
+                        "清理已选项目 · 预计释放 {}",
+                        format_bytes(selected_bytes)
+                    )
+                } else {
+                    format!("清理已选项目（{} 项）", selected_count)
+                };
+                if ui
+                    .add_enabled(
+                        !self.busy && selected_count > 0 && can_primary,
+                        egui::Button::new(egui::RichText::new(label).strong())
+                            .min_size(egui::vec2(300.0, 34.0)),
+                    )
+                    .on_hover_text("先打开确认窗口，列出可执行项、跳过项和可能结束的进程")
+                    .clicked()
+                {
+                    self.confirm_open = true;
+                }
+                ui.label(
+                    egui::RichText::new(format!(
+                        "已选 {} 项 · {} 个文件",
+                        selected_count, selected_files
+                    ))
+                    .weak()
+                    .small(),
+                );
+            });
+            ui.checkbox(
+                &mut self.auto_close,
+                "清理前自动结束后台进程（仅无窗口进程；有可见窗口的应用始终跳过）",
+            );
+        });
 
         if self.busy {
             ui.horizontal(|ui| {
@@ -520,8 +979,8 @@ impl App {
             ui.colored_label(egui::Color32::from_rgb(0, 130, 80), b);
         }
         if let Some(e) = &self.rules_error {
-            ui.colored_label(egui::Color32::from_rgb(200, 40, 40), format!("规则错误: {e}"));
-            ui.horizontal(|ui| {
+            ui.colored_label(egui::Color32::from_rgb(190, 40, 40), format!("规则错误: {e}"));
+            ui.horizontal_wrapped(|ui| {
                 if ui.button("重新加载规则").clicked() {
                     self.reload_rules();
                 }
@@ -536,185 +995,125 @@ impl App {
             });
         }
 
-        if let Some(rep) = &self.scan {
-            ui.separator();
-            ui.label(format!(
-                "已选 {} 条规则，预计清理 {}（{} 个文件）",
-                selected_count,
-                format_bytes(selected_bytes),
-                selected_files
-            ));
-            ui.label(
-                egui::RichText::new(format!(
-                    "全部规则目标合计: {} · 扫描时间: {}",
-                    format_bytes(rep.total_bytes),
-                    rep.scanned_at
-                ))
-                .weak()
-                .small(),
-            );
-            if self
-                .scan_at
-                .map(|t| t.elapsed() > Duration::from_secs(300))
-                .unwrap_or(false)
-            {
-                ui.colored_label(
-                    egui::Color32::from_rgb(200, 120, 0),
-                    "扫描结果已超过 5 分钟，建议先重新扫描再清理。",
-                );
-            }
-        }
-
-        ui.separator();
-        if self.rules.is_empty() {
-            ui.label("没有规则。");
-        }
-        for i in 0..self.rules.len() {
-            let rule = self.rules[i].clone();
-            let rs: Option<RuleScan> = self
-                .scan
-                .as_ref()
-                .and_then(|rep| rep.rules.iter().find(|r| r.id == rule.id))
-                .cloned();
-            let mut checked = self.selected.get(i).copied().unwrap_or(false);
-            egui::Frame::group(ui.style()).show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.checkbox(&mut checked, egui::RichText::new(&rule.name).strong());
-                    ui.label(egui::RichText::new(format!("({})", rule.id)).weak().small());
-                    if rule.requires_admin {
-                        ui.colored_label(egui::Color32::from_rgb(200, 120, 0), "需管理员");
+        // Prominent clean result panel (persists until next clean).
+        if let Some(rep) = self.result.clone() {
+            egui::Frame::group(ui.style())
+                .fill(egui::Color32::from_rgb(232, 247, 239))
+                .show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "✓ 清理完成：释放 {}（{} 个文件，跳过 {} 个）",
+                            format_bytes(rep.freed_bytes),
+                            rep.deleted_files,
+                            rep.skipped_files
+                        ))
+                        .strong()
+                        .size(16.0)
+                        .color(egui::Color32::from_rgb(0, 120, 70)),
+                    );
+                    ui.label(format!(
+                        "清理后剩余可回收 {}（{} 个文件）· 磁盘可用空间变化 {:+}",
+                        format_bytes(rep.remaining_bytes),
+                        rep.remaining_files,
+                        rep.disk_free_delta_bytes
+                    ));
+                    for r in &rep.rules {
+                        let extra = if r.message.is_empty() {
+                            String::new()
+                        } else {
+                            format!("（{}）", r.message)
+                        };
+                        ui.label(format!(
+                            "  · {}：{} · 释放 {}{}",
+                            r.name,
+                            status_label(&r.status),
+                            format_bytes(r.freed_bytes),
+                            extra
+                        ));
                     }
-                    if !rule.risk.is_empty() {
+                    if rep.skipped_files > 0 {
                         ui.label(
-                            egui::RichText::new(format!("风险: {}", risk_label(&rule.risk)))
+                            egui::RichText::new("被占用文件本次已跳过，下次清理会自动重试。")
                                 .weak()
                                 .small(),
                         );
                     }
-                });
-                if !rule.description.is_empty() {
-                    ui.label(egui::RichText::new(&rule.description).weak().small());
-                }
-                if !rule.rebuild_note.is_empty() {
-                    ui.label(
-                        egui::RichText::new(format!("删除后：{}", rule.rebuild_note))
-                            .weak()
-                            .small(),
-                    );
-                }
-                if let Some(rs) = &rs {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(format!(
-                            "{} · {} 个文件",
-                            format_bytes(rs.bytes),
-                            rs.files
-                        ));
-                        let st = if rs.message.is_empty() {
-                            status_label(&rs.status).to_string()
-                        } else {
-                            format!("{} — {}", status_label(&rs.status), rs.message)
-                        };
-                        ui.colored_label(status_color(&rs.status), st);
-                        if rs.skipped_recent_bytes > 0 {
-                            ui.label(format!(
-                                "跳过较新: {}",
-                                format_bytes(rs.skipped_recent_bytes)
-                            ));
-                        }
-                    });
-                    if !rs.overlaps_with.is_empty() {
+                    if let Some(p) = &rep.log_path {
                         ui.label(
-                            egui::RichText::new(format!(
-                                "与规则重叠: {}",
-                                rs.overlaps_with.join(", ")
-                            ))
-                            .weak()
-                            .small(),
+                            egui::RichText::new(format!("日志：{p}")).weak().small(),
                         );
                     }
-                    if !rs.targets.is_empty() {
-                        egui::CollapsingHeader::new(format!(
-                            "目标路径（{}）",
-                            rs.targets.len()
-                        ))
-                        .default_open(false)
-                        .show(ui, |ui| {
-                            for t in rs.targets.iter().take(50) {
-                                ui.label(
-                                    egui::RichText::new(format!(
-                                        "[{}] {} — {}",
-                                        target_label(&t.status),
-                                        format_bytes(t.bytes),
-                                        t.path
-                                    ))
-                                    .weak()
-                                    .small(),
-                                );
-                            }
-                            if rs.targets.len() > 50 {
-                                ui.label(
-                                    egui::RichText::new(format!(
-                                        "…… 另有 {} 个目标",
-                                        rs.targets.len() - 50
-                                    ))
-                                    .weak()
-                                    .small(),
-                                );
-                            }
-                        });
-                    }
-                }
-            });
-            self.selected[i] = checked;
+                });
         }
 
-        if let Some(rep) = &self.result {
-            ui.separator();
-            ui.label(format!(
-                "上次清理：释放 {}（{} 个文件，跳过 {} 个被占用文件），清理后剩余可回收 {}",
-                format_bytes(rep.freed_bytes),
-                rep.deleted_files,
-                rep.skipped_files,
-                format_bytes(rep.remaining_bytes)
-            ));
-            if rep.skipped_files > 0 {
-                ui.label(
-                    egui::RichText::new("被占用文件本次已跳过，下次清理会自动重试。")
-                        .weak()
-                        .small(),
-                );
+        ui.add_space(4.0);
+        let primary: Vec<usize> = self
+            .rules
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.enabled)
+            .map(|(i, _)| i)
+            .collect();
+        let more: Vec<usize> = self
+            .rules
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| !r.enabled)
+            .map(|(i, _)| i)
+            .collect();
+
+        if primary.is_empty() && more.is_empty() {
+            ui.label("没有规则。");
+        }
+        let mut categories: Vec<(String, Vec<usize>)> = Vec::new();
+        for i in &primary {
+            let cat = self.rules[*i].category.clone();
+            if let Some((_, v)) = categories.iter_mut().find(|(c, _)| *c == cat) {
+                v.push(*i);
+            } else {
+                categories.push((cat, vec![*i]));
             }
+        }
+        for (cat, indices) in categories {
             ui.label(
-                egui::RichText::new(format!(
-                    "磁盘可用空间变化: {:+}",
-                    rep.disk_free_delta_bytes
-                ))
-                .weak()
-                .small(),
+                egui::RichText::new(category_title(&cat))
+                    .strong()
+                    .size(15.0),
             );
-            for r in &rep.rules {
-                if r.status != "ok" || !r.errors.is_empty() || !r.message.is_empty() {
-                    let extra = if r.message.is_empty() {
-                        r.errors.first().cloned().unwrap_or_default()
-                    } else {
-                        r.message.clone()
-                    };
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "  {} · {} · 释放 {} {}",
-                            r.id,
-                            status_label(&r.status),
-                            format_bytes(r.freed_bytes),
-                            extra
-                        ))
-                        .weak()
-                        .small(),
-                    );
+            for i in indices {
+                let rule = self.rules[i].clone();
+                let rs = self
+                    .scan
+                    .as_ref()
+                    .and_then(|rep| rep.rules.iter().find(|r| r.id == rule.id))
+                    .cloned();
+                self.draw_rule_row(ui, i, &rule, rs.as_ref(), ctx);
+            }
+            ui.add_space(2.0);
+        }
+        if !more.is_empty() {
+            let more_data: Vec<(usize, Rule, Option<RuleScan>)> = more
+                .iter()
+                .map(|i| {
+                    let rule = self.rules[*i].clone();
+                    let rs = self
+                        .scan
+                        .as_ref()
+                        .and_then(|rep| rep.rules.iter().find(|r| r.id == rule.id))
+                        .cloned();
+                    (*i, rule, rs)
+                })
+                .collect();
+            egui::CollapsingHeader::new(format!(
+                "更多项目（{} 项：默认关闭 / 较高风险 / 需要重新下载）",
+                more_data.len()
+            ))
+            .default_open(false)
+            .show(ui, |ui| {
+                for (i, rule, rs) in &more_data {
+                    self.draw_rule_row(ui, *i, rule, rs.as_ref(), ctx);
                 }
-            }
-            if let Some(p) = &rep.log_path {
-                ui.label(egui::RichText::new(format!("日志: {p}")).weak().small());
-            }
+            });
         }
     }
 }
@@ -732,7 +1131,6 @@ impl eframe::App for App {
         if self.busy {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
-
         egui::CentralPanel::default().show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
@@ -741,31 +1139,18 @@ impl eframe::App for App {
                 });
         });
         self.draw_about(&ctx);
+        self.draw_details(&ctx);
         self.draw_confirm(&ctx);
     }
 }
 
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
-    let no_elevate = args.iter().any(|a| a == "--no-elevate");
-    let elevated = args.iter().any(|a| a == "--elevated");
-    if !is_admin() && !no_elevate && !elevated {
-        let Ok(exe) = env::current_exe() else {
-            return;
-        };
-        if let Err(e) = shell_execute_runas(&exe, "--elevated", true) {
-            if !message_box_yes_no(
-                "DiskClean",
-                &format!(
-                    "无法获取管理员权限：{e}\n\n是否以非管理员模式继续运行？\n（标记为“需管理员”的规则会被跳过）"
-                ),
-            ) {
-                return;
-            }
-        } else {
-            return;
-        }
+    if args.first().map(|s| s == "--elevated-clean").unwrap_or(false) {
+        run_elevated_helper(&args[1..]);
+        return;
     }
+    // 延后 UAC：GUI 启动不再自动提权，只有确认清理管理员规则时才请求。
     if !acquire_single_instance() {
         message_box("DiskClean", "DiskClean 已经在运行了。");
         return;

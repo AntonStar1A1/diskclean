@@ -48,7 +48,7 @@
 | `schema_version` | `2` |
 | `ok` | 本次命令是否成功（`clean`/`scan` 有 `error`/`partial` 规则时为 `false`） |
 | `command` | `scan` / `clean` / `suggest` |
-| `tool_version` | 程序版本（如 `0.2.0`） |
+| `tool_version` | 程序版本（如 `0.2.1`） |
 | `request_id` | 本次请求 ID（时间+pid）；提权结果用 nonce 校验 |
 | `started_at` | RFC3339 带本地时区偏移 |
 | `duration_ms` | 执行耗时（毫秒） |
@@ -60,7 +60,7 @@
 {
   "ok": false,
   "command": "unknown_rule",
-  "tool_version": "0.2.0",
+  "tool_version": "0.2.1",
   "request_id": "...",
   "error": { "code": "unknown_rule", "message": "未知规则: foo" }
 }

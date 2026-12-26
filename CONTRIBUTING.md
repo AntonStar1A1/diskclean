@@ -64,7 +64,7 @@ GUI 验证：`.\diskclean.exe --no-elevate`（非管理员测试模式），确�
    - `diskclean-vX.Y.Z-SHA256SUMS.txt`
 6. 发布说明写明新功能、破坏性变更、校验方式和部署注意；正文尽量直接给出 zip 的 SHA256。
 
-当前版本：`v0.2.0`。
+当前版本：`v0.2.1`。
 
 ## Issue / PR 建议包含
 
