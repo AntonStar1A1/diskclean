@@ -8,7 +8,7 @@
 | --- | --- |
 | 语言/框架 | Rust edition 2024、eframe/egui 0.38.1、windows-sys 0.101.0、rayon |
 | 目标平台 | Windows 10/11 x64 |
-| 版本/许可证 | `0.2.2` / MIT |
+| 版本/许可证 | `0.2.3` / MITNC-1.0（MIT + NO CLAUDE，source-available） |
 | 二进制 | `diskclean.exe`（GUI）、`diskclean-cli.exe`（CLI + AI 接口） |
 | 规则文件 | 默认程序同目录 `rules.toml`，`DISKCLEAN_RULES` 可覆盖 |
 | 日志目录 | 默认程序同目录 `logs\`，`DISKCLEAN_LOG_DIR` 可覆盖；日志默认保留 20 份 |
@@ -80,7 +80,7 @@ cargo build --release --bins -j 2            # 构建 GUI + CLI（并发过高�
 - 文档入口：README（定位/快速开始/常见现象）→ docs/CLI.md（命令/退出码）→ docs/AI.md（schema v2）→ docs/RULES.md（字段/元数据）→ docs/SAFETY.md（保护）→ docs/ARCHITECTURE.md（实现）→ SECURITY.md（漏洞报告）。
 - 当前跟踪两个预编译 exe（`diskclean.exe`/`diskclean-cli.exe`）；修改 Rust 代码后务必执行 `build.ps1` 或 `cargo build --release --bins -j 2` 后复制。
 - 修改 `src/cli.rs` 的 `HELP`/帮助子命令或 `RULES_HEADER` 后同样需要重新构建；`rules reset --force` 可刷新 `rules.toml` 注释头。
-- 发布版本示例：当前 `v0.2.2`；压缩包顶层目录 `DiskClean-vX.Y.Z/`，包含 `使用说明.txt` 与完整文档。发布正文尽量直接给出 SHA256。
+- 发布版本示例：当前 `v0.2.3`；压缩包顶层目录 `DiskClean-vX.Y.Z/`，包含 `使用说明.txt` 与完整文档。发布正文尽量直接给出 SHA256。
 - 版本说明见 [CHANGELOG.md](CHANGELOG.md)，发布检查见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 安全边界

@@ -6,6 +6,15 @@
 
 （暂无）
 
+## [0.2.3] - 2026-12-29
+
+### 许可证
+
+- 项目许可证从 MIT 改为 **MITNC-1.0（MIT + NO CLAUDE License）**：对非排除方保留 MIT 式使用、修改、分发和销售权利；明确排除 Anthropic, PBC 及其关联方、代理、爬虫和相关系统。
+- MITNC-1.0 是 source-available 许可证，不是 OSI 认可的开源许可证；许可证原文已替换为 MITNC-1.0，并在 README/AGENTS/使用说明中同步说明。
+- Cargo 元数据改用 `license-file = "LICENSE"`，不再声明 `license = "MIT"`。
+- **v0.2.2 及之前版本仍按 MIT 发布**；v0.2.2 已发布的附件和副本继续适用其 MIT 授权。从 v0.2.3 起的新版本适用 MITNC-1.0。
+
 ## [0.2.2] - 2026-12-29
 
 ### GUI 视觉重构
@@ -126,7 +135,8 @@
 
 `npm-cache`、`electron-updater`、`install-staging`、`edge-cache`、`firefox-cache`、`playwright`、`temp`、`wechat-logs`、`wps-addons`、`programdata`。
 
-[Unreleased]: https://github.com/AntonStar1A1/diskclean/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/AntonStar1A1/diskclean/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/AntonStar1A1/diskclean/releases/tag/v0.2.3
 [0.2.2]: https://github.com/AntonStar1A1/diskclean/releases/tag/v0.2.2
 [0.2.1]: https://github.com/AntonStar1A1/diskclean/releases/tag/v0.2.1
 [0.2.0]: https://github.com/AntonStar1A1/diskclean/releases/tag/v0.2.0

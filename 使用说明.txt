@@ -9,3 +9,4 @@ DiskClean 快速使用说明
 6. 点击主按钮“清理已选项目 · 预计释放 X”，在确认窗口中检查可执行项、将跳过项和可能结束的进程后再确认永久删除。
 7. 清理日志在 logs\ 目录（默认保留最近 20 份）；规则文件是同目录的 rules.toml。
 8. 卸载：关闭程序后删除整个 DiskClean 文件夹即可（不会自动删除 logs 或规则备份）。
+9. 许可证：v0.2.3 起使用 MITNC-1.0（MIT + NO CLAUDE License），属 source-available，禁止 Anthropic 及其关联方使用；详见 LICENSE。

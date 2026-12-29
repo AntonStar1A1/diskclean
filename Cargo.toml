@@ -1,9 +1,9 @@
 [package]
 name = "diskclean"
-version = "0.2.2"
+version = "0.2.3"
 edition = "2024"
 description = "DiskClean - Windows cache/junk cleaner with a GUI, CLI and AI-friendly JSON interface"
-license = "MIT"
+license-file = "LICENSE"
 
 [lib]
 name = "diskclean"

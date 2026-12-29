@@ -3,7 +3,7 @@
 **给人和 AI Agent 共用的可审计 Windows 磁盘清理工具** —— Rust + egui，GUI 一键清理，CLI/AI 提供 JSON 契约、规则草稿与审计日志。
 
 [![Release](https://img.shields.io/github/v/release/AntonStar1A1/diskclean)](https://github.com/AntonStar1A1/diskclean/releases)
-[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6)
 
 > 它不是系统优化器：只做规则驱动的缓存、日志、旧更新包和安装残留清理。所有删除都可回溯到规则路径、扫描状态、清理日志和保护检查；不会清理注册表、驱动、隐私或做文件粉碎。删除前请先看扫描预览和确认窗口，保护清单见 [docs/SAFETY.md](docs/SAFETY.md)。
@@ -19,7 +19,7 @@
 
 ### 普通用户
 
-1. 打开 [Releases](https://github.com/AntonStar1A1/diskclean/releases)，下载 `diskclean-v0.2.2-windows-x64.zip` 并解压（压缩包内有 `DiskClean-v0.2.2/` 顶层目录）。
+1. 打开 [Releases](https://github.com/AntonStar1A1/diskclean/releases)，下载 `diskclean-v0.2.3-windows-x64.zip` 并解压（压缩包内有 `DiskClean-v0.2.3/` 顶层目录）。
 2. 双击 `diskclean.exe`（或 `启动 DiskClean.bat`）。程序启动时**不会**弹 UAC；先以普通权限读取规则并自动扫描，只有你确认清理需要管理员的规则时才请求提权。
 3. 主界面按用途分组，每个规则占一行：复选框、名称、预计释放量、中文状态、影响说明；默认只勾选 **npm-cache、temp、edge-cache、firefox-cache** 四条低风险规则，其余收在“更多项目”中。
 4. 点击某行的“详情”查看完整说明和目标路径；需要更多清理时展开“更多项目”再勾选其他规则。
@@ -185,7 +185,7 @@ copy target\release\diskclean-cli.exe .
 ├─ CONTRIBUTING.md  贡献指南
 ├─ CHANGELOG.md     版本记录
 ├─ .github/         Issue 模板与 CI
-└─ LICENSE          MIT
+└─ LICENSE          MITNC-1.0
 ```
 
 ## 文档
@@ -223,4 +223,6 @@ copy target\release\diskclean-cli.exe .
 
 ## License
 
-[MIT](LICENSE) © 2026 DiskClean contributors
+[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) © 2026 DiskClean contributors
+
+本项目从 v0.2.3 起使用 **MITNC-1.0（MIT + NO CLAUDE License）**：对未列入排除范围的个人和企业保留 MIT 式使用、修改、分发和销售权利，但明确排除 Anthropic, PBC 及其关联方、代理、爬虫和相关系统。它是 **source-available** 许可证，不是 OSI 认可的开源许可证。许可证原文见 [LICENSE](LICENSE)，上游模板见 [the-shop/mitnc](https://github.com/the-shop/mitnc/blob/v1.0/LICENSE)。v0.2.2 及之前版本按 MIT 发布。
