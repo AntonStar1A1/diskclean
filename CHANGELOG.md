@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+（暂无）
+
+## [0.2.2] - 2026-12-29
+
 ### GUI 视觉重构
 
 - 主窗口改为浅灰背景、白色内容面板、蓝绿色主操作色；内容最大宽度并居中；宽窗口采用规则列表 + 右侧清理摘要，窄窗口上下堆叠。
@@ -122,7 +126,8 @@
 
 `npm-cache`、`electron-updater`、`install-staging`、`edge-cache`、`firefox-cache`、`playwright`、`temp`、`wechat-logs`、`wps-addons`、`programdata`。
 
-[Unreleased]: https://github.com/AntonStar1A1/diskclean/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/AntonStar1A1/diskclean/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/AntonStar1A1/diskclean/releases/tag/v0.2.2
 [0.2.1]: https://github.com/AntonStar1A1/diskclean/releases/tag/v0.2.1
 [0.2.0]: https://github.com/AntonStar1A1/diskclean/releases/tag/v0.2.0
 [0.1.2]: https://github.com/AntonStar1A1/diskclean/releases/tag/v0.1.2

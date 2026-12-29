@@ -19,7 +19,7 @@
 
 ### 普通用户
 
-1. 打开 [Releases](https://github.com/AntonStar1A1/diskclean/releases)，下载 `diskclean-v0.2.1-windows-x64.zip` 并解压（压缩包内有 `DiskClean-v0.2.1/` 顶层目录）。
+1. 打开 [Releases](https://github.com/AntonStar1A1/diskclean/releases)，下载 `diskclean-v0.2.2-windows-x64.zip` 并解压（压缩包内有 `DiskClean-v0.2.2/` 顶层目录）。
 2. 双击 `diskclean.exe`（或 `启动 DiskClean.bat`）。程序启动时**不会**弹 UAC；先以普通权限读取规则并自动扫描，只有你确认清理需要管理员的规则时才请求提权。
 3. 主界面按用途分组，每个规则占一行：复选框、名称、预计释放量、中文状态、影响说明；默认只勾选 **npm-cache、temp、edge-cache、firefox-cache** 四条低风险规则，其余收在“更多项目”中。
 4. 点击某行的“详情”查看完整说明和目标路径；需要更多清理时展开“更多项目”再勾选其他规则。
